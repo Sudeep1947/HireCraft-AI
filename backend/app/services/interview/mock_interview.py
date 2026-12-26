@@ -79,11 +79,13 @@ class MockInterviewService:
             question_context=question.context,
         )
 
+        from app.domain.models import InterviewEvaluation
         from app.repositories.interview.interview import InterviewEvaluationRepository
         eval_repo = InterviewEvaluationRepository(self.session)
+        eval_fields = {k: v for k, v in evaluation.items() if hasattr(InterviewEvaluation, k)}
         await eval_repo.create(
             answer_id=answer.id,
-            **evaluation,
+            **eval_fields,
         )
 
         interview = await self.session.get(Interview, question.interview_id)

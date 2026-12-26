@@ -74,12 +74,14 @@ class TopCandidatesService:
                 "candidate_name": user.full_name if user else "",
                 "candidate_email": user.email if user else "",
                 "overall_score": r.overall_score,
-                "strength_level": r.strength_level,
-                "recommendation": screening.recommendation if screening else "consider",
-                "skill_match": screening.skill_match_score if screening else 0,
-                "experience_match": screening.experience_match_score if screening else 0,
-                "matched_skills": screening.matched_skills if screening else [],
-                "rank_change": r.rank_change,
+                "strength_level": r.strength_level or "low",
+                "recommendation": (screening.recommendation if screening else None) or "consider",
+                "skill_match": int(screening.skill_match_score or 0) if screening else 0,
+                "experience_match": int(screening.experience_match_score or 0) if screening else 0,
+                "matched_skills": list(screening.matched_skills or []) if screening else [],
+                "missing_skills": list(screening.missing_required_skills or []) if screening else [],
+                "transferable_skills": list(screening.transferable_skills or []) if screening else [],
+                "rank_change": r.rank_change or 0,
             })
 
         return {
@@ -112,9 +114,14 @@ class TopCandidatesService:
                     "candidate_name": user.full_name if user else "",
                     "candidate_email": user.email if user else "",
                     "overall_score": r.overall_score,
-                    "strength_level": r.strength_level,
-                    "recommendation": screening.recommendation if screening else "consider",
-                    "matched_skills": screening.matched_skills if screening else [],
+                    "strength_level": r.strength_level or "low",
+                    "recommendation": (screening.recommendation if screening else None) or "consider",
+                    "skill_match": int(screening.skill_match_score or 0) if screening else 0,
+                    "experience_match": int(screening.experience_match_score or 0) if screening else 0,
+                    "matched_skills": list(screening.matched_skills or []) if screening else [],
+                    "missing_skills": list(screening.missing_required_skills or []) if screening else [],
+                    "transferable_skills": list(screening.transferable_skills or []) if screening else [],
+                    "rank_change": r.rank_change or 0,
                 })
 
         all_candidates.sort(key=lambda x: -x["overall_score"])
@@ -150,6 +157,8 @@ class TopCandidatesService:
             "explanation": explanation,
             "matched_skills": screening.matched_skills or [],
             "missing_skills": screening.missing_required_skills or [],
+            "transferable_skills": screening.transferable_skills or [],
+            "explanation_report": screening.explanation_report,
             "strengths": screening.strengths or [],
             "weaknesses": screening.weaknesses or [],
             "interview_readiness": gap.interview_readiness_score if gap else None,

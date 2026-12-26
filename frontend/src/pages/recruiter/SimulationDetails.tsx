@@ -12,6 +12,7 @@ import { ChangesSection } from "../../components/simulations/ChangesSection";
 import { ValidationPanel } from "../../components/simulations/ValidationPanel";
 import { useToast } from "../../contexts/ToastContext";
 import { simulationApi } from "../../api/simulations";
+import { simulationReportApi } from "../../api/simulationReports";
 import {
   canRunSimulation,
   computeClientChanges,
@@ -44,6 +45,7 @@ export function SimulationDetails() {
   const [changes, setChanges] = useState<SimulationChangesResponse | null>(null);
   const [executions, setExecutions] = useState<SimulationExecution[]>([]);
   const [summary, setSummary] = useState<SimulationSummaryResponse | null>(null);
+  const [generatingReport, setGeneratingReport] = useState(false);
 
   const draftValidation = useMemo(() => validateSimulationConfig(draftConfig), [draftConfig]);
   const liveChanges = useMemo(
@@ -163,6 +165,36 @@ export function SimulationDetails() {
     }
   }
 
+  async function handleGenerateReport() {
+    if (!scenario) return;
+    setGeneratingReport(true);
+    try {
+      const report = await simulationReportApi.create({
+        report_type: "simulation",
+        simulation_id: scenario.id,
+        title: `${scenario.name} — Simulation Report`,
+        include: {
+          include_candidate_details: true,
+          include_fairness: true,
+          include_explainability: true,
+          include_skill_impact: true,
+          include_ranking: true,
+          include_requirements: true,
+          include_threshold: true,
+          include_shortlist: true,
+          include_limitations: true,
+          include_audit: true,
+        },
+      });
+      addToast("Report generated successfully", "success");
+      navigate(`/simulations/reports/${report.id}`);
+    } catch {
+      addToast("Failed to generate report", "error");
+    } finally {
+      setGeneratingReport(false);
+    }
+  }
+
   async function applyUpdate(patch: Parameters<typeof simulationApi.update>[1]) {
     if (!scenario) return;
     setSaving(true);
@@ -275,6 +307,15 @@ export function SimulationDetails() {
           {canRunSimulation(scenario.status) && !editing && (
             <Button onClick={handleRun} isLoading={running}>
               {activeExecution ? "Run Again" : "Run Simulation"}
+            </Button>
+          )}
+          {scenario.status === "completed" && (
+            <Button
+              variant="secondary"
+              onClick={handleGenerateReport}
+              isLoading={generatingReport}
+            >
+              Generate Report
             </Button>
           )}
           {editable && !editing && (
@@ -396,37 +437,37 @@ export function SimulationDetails() {
       ) : (
         <>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <div className="rounded-xl border border-gray-200 bg-gray-50 p-5">
-              <h2 className="mb-4 text-lg font-semibold text-gray-900">Baseline configuration</h2>
-              <p className="mb-3 text-xs text-gray-500">
+            <div className="rounded-xl border border-gray-200 dark:border-[#203858] bg-gray-50 dark:bg-[#0D1B33] p-5">
+              <h2 className="mb-4 text-lg font-semibold text-gray-900 dark:text-white">Baseline configuration</h2>
+              <p className="mb-3 text-xs text-gray-500 dark:text-slate-300">
                 Frozen snapshot of the job&apos;s screening setup when the scenario was created.
               </p>
               <SimulationConfigSummary
                 config={baselineConfigRef ? simulationConfigFromBaseline(baselineConfigRef) : null}
               />
             </div>
-            <div className="rounded-xl border border-primary-200 bg-white p-5">
-              <h2 className="mb-4 text-lg font-semibold text-gray-900">Simulation configuration</h2>
-              <p className="mb-3 text-xs text-gray-500">
+            <div className="rounded-xl border border-primary-200 dark:border-[#203858] bg-white dark:bg-[#0D1B33] p-5">
+              <h2 className="mb-4 text-lg font-semibold text-gray-900 dark:text-white">Simulation configuration</h2>
+              <p className="mb-3 text-xs text-gray-500 dark:text-slate-300">
                 The proposed &quot;what-if&quot; configuration to compare against the baseline.
               </p>
               {simulationConfig ? (
                 <SimulationConfigSummary config={simulationConfig} />
               ) : (
-                <p className="text-sm text-gray-500">No simulation configuration recorded.</p>
+                <p className="text-sm text-gray-500 dark:text-slate-300">No simulation configuration recorded.</p>
               )}
             </div>
           </div>
           {changes && (
-            <div className="rounded-xl border border-gray-200 bg-white p-5">
+            <div className="rounded-xl border border-gray-200 dark:border-[#203858] bg-white dark:bg-[#0D1B33] p-5">
               <ChangesSection changes={changes} title="Changes vs baseline" />
             </div>
           )}
-          <div className="rounded-xl border border-gray-200 bg-white p-5">
+          <div className="rounded-xl border border-gray-200 dark:border-[#203858] bg-white dark:bg-[#0D1B33] p-5">
             <div className="mb-4 flex items-center justify-between">
               <div>
-                <h2 className="text-lg font-semibold text-gray-900">Run history</h2>
-                <p className="mt-0.5 text-sm text-gray-500">
+                <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Run history</h2>
+                <p className="mt-0.5 text-sm text-gray-500 dark:text-[#A9B9D0]">
                   Deterministic what-if executions against the current baseline — live hiring data
                   is never modified.
                 </p>
@@ -441,7 +482,7 @@ export function SimulationDetails() {
               </Button>
             </div>
             {activeExecution && (
-              <div className="mb-4 flex items-center gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+              <div className="mb-4 flex items-center gap-3 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 px-4 py-3 text-sm text-blue-800 dark:text-blue-200">
                 <LoadingSpinner size="sm" />
                 <span className="font-medium">
                   Run {activeExecution.status} ({activeExecution.processed_candidates}/
@@ -463,7 +504,7 @@ export function SimulationDetails() {
               </div>
             )}
             {executions.length === 0 ? (
-              <p className="py-6 text-center text-sm text-gray-500">
+              <p className="py-6 text-center text-sm text-gray-500 dark:text-slate-400">
                 No runs yet — hit &quot;Run Simulation&quot; to evaluate current candidates against
                 this configuration.
               </p>
@@ -472,20 +513,20 @@ export function SimulationDetails() {
                 {executions.map((execution) => (
                   <div
                     key={execution.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-100 bg-gray-50 px-4 py-3"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-100 dark:border-[#203858] bg-gray-50 dark:bg-[#122441] px-4 py-3"
                   >
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-gray-900">
+                        <span className="text-sm font-semibold text-gray-900 dark:text-white">
                           {execution.status === "completed"
                             ? "Run completed"
                             : `Run ${execution.status}`}
                         </span>
-                        <span className="text-sm text-gray-500">
+                        <span className="text-sm text-gray-500 dark:text-[#A9B9D0]">
                           {new Date(execution.created_at).toLocaleString()}
                         </span>
                       </div>
-                      <div className="mt-0.5 text-xs text-gray-500">
+                      <div className="mt-0.5 text-xs text-gray-500 dark:text-slate-400">
                         {execution.processed_candidates}/{execution.total_candidates} candidates ·{" "}
                         {execution.progress}%
                       </div>
@@ -535,6 +576,42 @@ export function SimulationDetails() {
                 >
                   Requirement impact
                 </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    navigate(`/recruiter/simulations/${scenario.id}/threshold-shortlist`)
+                  }
+                >
+                  Threshold &amp; Shortlist
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    navigate(`/recruiter/simulations/${scenario.id}/fairness-impact`)
+                  }
+                >
+                  Fairness Impact
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    navigate(`/recruiter/simulations/${scenario.id}/explainability-impact`)
+                  }
+                >
+                  Explainability Impact
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    navigate(`/recruiter/simulations/${scenario.id}/skill-impact`)
+                  }
+                >
+                  Skill Impact
+                </Button>
                     </div>
                   </div>
                 ))}
@@ -562,10 +639,10 @@ export function SimulationDetails() {
                     },
                   ].map((item) => (
                     <div key={item.label}>
-                      <dt className="text-xs font-medium uppercase tracking-wide text-gray-500">
+                      <dt className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-[#A9B9D0]">
                         {item.label}
                       </dt>
-                      <dd className="mt-1 text-sm font-bold text-gray-900">{item.value}</dd>
+                      <dd className="mt-1 text-sm font-bold text-gray-900 dark:text-white">{item.value}</dd>
                     </div>
                   ))}
                 </div>

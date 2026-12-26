@@ -1,9 +1,11 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_role
+from app.core.exceptions import ForbiddenError, NotFoundError
 from app.db.session import get_db
 from app.domain.models import User
 from app.domain.screening_schemas import (
@@ -14,6 +16,10 @@ from app.domain.screening_schemas import (
     JobAISummaryResponse,
     RecruiterDashboardSummaryResponse,
     TopCandidatesResponse,
+)
+from app.services.screening.advanced_intelligence import (
+    AdvancedIntelligenceService,
+    analyze_job_description,
 )
 from app.services.screening.ai_search import AISearchService
 from app.services.screening.ai_summary import AISummaryService
@@ -144,3 +150,71 @@ async def get_recruiter_ai_dashboard(
 ):
     result = await service.generate_recruiter_dashboard(current_user.id)
     return result
+
+
+# ─── Job Description Quality Checker ──────────────────────────────────
+
+class JobDescriptionAnalyzeRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=255)
+    description: str = Field(default="", max_length=20000)
+    required_skills: list[str] = Field(default_factory=list)
+    preferred_skills: list[str] = Field(default_factory=list)
+    experience_required: str | None = Field(default=None, max_length=255)
+
+
+@router.post("/analyze-job-description")
+async def analyze_job_description_endpoint(
+    body: JobDescriptionAnalyzeRequest,
+    current_user: User = Depends(
+        require_role("recruiter", "hr", "hr_manager", "organization_admin", "super_admin")
+    ),
+):
+    """Analyze a job description for quality, bias, duplicates, and contradictions."""
+    return analyze_job_description(
+        title=body.title,
+        description=body.description,
+        required_skills=body.required_skills,
+        preferred_skills=body.preferred_skills,
+        experience_required=body.experience_required,
+    )
+
+
+# ─── Smart Candidate Rediscovery ──────────────────────────────────────
+
+@router.get("/rediscover/{job_id}")
+async def rediscover_candidates_endpoint(
+    job_id: uuid.UUID,
+    limit: int = Query(15, ge=1, le=50),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(
+        require_role("recruiter", "hr", "hr_manager", "organization_admin", "super_admin")
+    ),
+):
+    """Discover previously registered candidates matching a job without duplicates."""
+    svc = AdvancedIntelligenceService(db)
+    try:
+        return await svc.rediscover_candidates(job_id, current_user, limit=limit)
+    except NotFoundError as exc:
+        raise HTTPException(status_code=404, detail=exc.detail)
+    except ForbiddenError as exc:
+        raise HTTPException(status_code=403, detail=exc.detail)
+
+
+# ─── Recruitment Decision Intelligence Report ─────────────────────────
+
+@router.get("/decision-report/{application_id}")
+async def get_decision_report_endpoint(
+    application_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(
+        require_role("recruiter", "hr", "hr_manager", "organization_admin", "super_admin")
+    ),
+):
+    """Aggregate source-attributed evidence for human hiring decisions."""
+    svc = AdvancedIntelligenceService(db)
+    try:
+        return await svc.build_decision_report(application_id, current_user)
+    except NotFoundError as exc:
+        raise HTTPException(status_code=404, detail=exc.detail)
+    except ForbiddenError as exc:
+        raise HTTPException(status_code=403, detail=exc.detail)

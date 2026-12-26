@@ -1,17 +1,21 @@
 import apiClient from "./client";
 import type {
   AdminAnalytics,
+  AdminInsightsResponse,
   AIInsightsResponse,
   AlertRule,
   AlertRuleCreateRequest,
+  CandidateInsightsResponse,
   CandidatePerformance,
   DashboardLayout,
   DashboardLayoutRequest,
   ExecutiveKPIs,
   ExportResponse,
   HRAnalytics,
+  HRInsightsResponse,
   PredictiveAnalytics,
   RecruiterAnalytics,
+  RecruiterInsightsResponse,
   Report,
   ReportCreateRequest,
   ReportListResponse,
@@ -23,18 +27,44 @@ export const analyticsApi = {
     return res.data;
   },
 
-  getRecruiterAnalytics: async (): Promise<RecruiterAnalytics> => {
-    const res = await apiClient.get("/analytics/recruiter");
+  getCandidateInsights: async (): Promise<CandidateInsightsResponse> => {
+    const res = await apiClient.get("/analytics/candidate/insights");
     return res.data;
   },
 
-  getHRAnalytics: async (): Promise<HRAnalytics> => {
-    const res = await apiClient.get("/analytics/hr");
+  getRecruiterAnalytics: async (organizationId?: string): Promise<RecruiterAnalytics> => {
+    const params = organizationId ? { organization_id: organizationId } : {};
+    const res = await apiClient.get("/analytics/recruiter", { params });
     return res.data;
   },
 
-  getAdminAnalytics: async (): Promise<AdminAnalytics> => {
-    const res = await apiClient.get("/analytics/admin");
+  getRecruiterInsights: async (organizationId?: string): Promise<RecruiterInsightsResponse> => {
+    const params = organizationId ? { organization_id: organizationId } : {};
+    const res = await apiClient.get("/analytics/recruiter/insights", { params });
+    return res.data;
+  },
+
+  getHRAnalytics: async (organizationId?: string): Promise<HRAnalytics> => {
+    const params = organizationId ? { organization_id: organizationId } : {};
+    const res = await apiClient.get("/analytics/hr", { params });
+    return res.data;
+  },
+
+  getHRInsights: async (organizationId?: string): Promise<HRInsightsResponse> => {
+    const params = organizationId ? { organization_id: organizationId } : {};
+    const res = await apiClient.get("/analytics/hr/insights", { params });
+    return res.data;
+  },
+
+  getAdminAnalytics: async (organizationId?: string): Promise<AdminAnalytics> => {
+    const params = organizationId ? { organization_id: organizationId } : {};
+    const res = await apiClient.get("/analytics/admin", { params });
+    return res.data;
+  },
+
+  getAdminInsights: async (organizationId?: string): Promise<AdminInsightsResponse> => {
+    const params = organizationId ? { organization_id: organizationId } : {};
+    const res = await apiClient.get("/analytics/admin/insights", { params });
     return res.data;
   },
 

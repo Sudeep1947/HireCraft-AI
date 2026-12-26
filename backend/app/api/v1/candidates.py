@@ -44,6 +44,7 @@ from app.domain.resume_schemas import (
     ResumeResponse,
     ResumeSetPrimary,
     ResumeUploadResponse,
+    UpdateParsedResumeDataRequest,
 )
 from app.repositories.candidate.certification import CertificationRepository
 from app.repositories.candidate.education import EducationRepository
@@ -167,6 +168,16 @@ async def upload_avatar(
     contents = await file.read()
     if len(contents) > MAX_FILE_SIZE:
         raise HTTPException(status_code=400, detail="File size exceeds 5 MB limit")
+
+    # Clean up any previous avatar files for this candidate
+    for allowed_ext in ALLOWED_EXTENSIONS:
+        old_file = UPLOAD_DIR / f"{current_user.id}{allowed_ext}"
+        if old_file.exists():
+            try:
+                old_file.unlink()
+            except OSError:
+                pass
+
     filename = f"{current_user.id}{ext}"
     filepath = UPLOAD_DIR / filename
     filepath.write_bytes(contents)
@@ -179,6 +190,14 @@ async def remove_avatar(
     service: ProfileService = Depends(_get_profile_service),
     current_user: User = Depends(require_role("candidate")),
 ):
+    # Clean up avatar files from disk
+    for allowed_ext in ALLOWED_EXTENSIONS:
+        old_file = UPLOAD_DIR / f"{current_user.id}{allowed_ext}"
+        if old_file.exists():
+            try:
+                old_file.unlink()
+            except OSError:
+                pass
     return await service.remove_avatar(current_user.id)
 
 
@@ -526,7 +545,35 @@ async def upload_resume(
     if not profile:
         raise HTTPException(status_code=400, detail="Complete your profile before uploading a resume")
 
-    contents = await file.read()
+    # Enforce file-size limits before reading entire files into memory
+    max_file_size = 10 * 1024 * 1024  # 10 MB
+    content_length = file.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > max_file_size:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"File size exceeds maximum limit of {max_file_size // (1024*1024)} MB",
+                )
+        except (ValueError, TypeError):
+            pass
+
+    chunks: list[bytes] = []
+    total_bytes = 0
+    chunk_size = 64 * 1024  # 64 KB chunks
+    while chunk := await file.read(chunk_size):
+        total_bytes += len(chunk)
+        if total_bytes > max_file_size:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File size exceeds maximum limit of {max_file_size // (1024*1024)} MB",
+            )
+        chunks.append(chunk)
+
+    if total_bytes == 0:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty")
+
+    contents = b"".join(chunks)
     try:
         resume = await service.upload_resume(
             user_id=current_user.id,
@@ -622,16 +669,28 @@ async def set_primary_resume(
 @router.get("/resume/{resume_id}/download")
 async def download_resume(
     resume_id: uuid.UUID,
+    inline: bool = False,
     service: ResumeService = Depends(_get_resume_service),
     current_user: User = Depends(require_role("candidate")),
 ):
-    result = await service.download_resume(resume_id, current_user.id)
-    if not result:
-        raise HTTPException(status_code=404, detail="Resume file not found")
-    return FileResponse(
-        path=result["path"],
-        filename=result["filename"],
-        media_type=result["mime_type"],
+    from app.services.storage.file_retrieval_service import (
+        resolve_existing_file,
+        create_file_response,
+    )
+    resume = await service.resume_repo.get_by_user(resume_id, current_user.id)
+    if not resume:
+        raise HTTPException(status_code=404, detail="Resume not found")
+
+    file_path = resolve_existing_file(
+        stored_path_str=resume.storage_path,
+        category="resume",
+        fallback_filename=f"{resume.id}.pdf",
+    )
+    return create_file_response(
+        file_path=file_path,
+        download_filename=resume.original_filename or f"Resume_{resume_id}.pdf",
+        media_type=resume.mime_type or "application/pdf",
+        inline=inline,
     )
 
 
@@ -679,6 +738,25 @@ async def get_parsed_resume_data(
     return data
 
 
+@router.put("/resume/{resume_id}/parsed", response_model=dict)
+async def update_parsed_resume_data(
+    resume_id: uuid.UUID,
+    body: UpdateParsedResumeDataRequest,
+    service: ResumeService = Depends(_get_resume_service),
+    current_user: User = Depends(require_role("candidate")),
+    db: AsyncSession = Depends(get_db),
+):
+    data = await service.update_parsed_data(
+        resume_id,
+        current_user.id,
+        body.model_dump(exclude_unset=True, exclude_none=True),
+    )
+    if not data:
+        raise HTTPException(status_code=404, detail="Parsed data not found")
+    await db.commit()
+    return data
+
+
 @router.get("/resume/{resume_id}/analysis", response_model=dict)
 async def get_resume_analysis(
     resume_id: uuid.UUID,
@@ -720,8 +798,11 @@ async def sync_accept(
     body: SyncActionRequest,
     service: CandidateIntelligenceService = Depends(_get_intelligence_service),
     current_user: User = Depends(require_role("candidate")),
+    db: AsyncSession = Depends(get_db),
 ):
-    return await service.accept_sync(body, current_user.id)
+    res = await service.accept_sync(body, current_user.id)
+    await db.commit()
+    return res
 
 
 @router.post("/resume/sync-reject", response_model=SyncActionResult)
@@ -729,8 +810,11 @@ async def sync_reject(
     body: SyncActionRequest,
     service: CandidateIntelligenceService = Depends(_get_intelligence_service),
     current_user: User = Depends(require_role("candidate")),
+    db: AsyncSession = Depends(get_db),
 ):
-    return await service.reject_sync(body, current_user.id)
+    res = await service.reject_sync(body, current_user.id)
+    await db.commit()
+    return res
 
 
 @router.post("/resume/sync-merge", response_model=SyncActionResult)
@@ -738,8 +822,11 @@ async def sync_merge(
     body: SyncActionRequest,
     service: CandidateIntelligenceService = Depends(_get_intelligence_service),
     current_user: User = Depends(require_role("candidate")),
+    db: AsyncSession = Depends(get_db),
 ):
-    return await service.merge_sync(body, current_user.id)
+    res = await service.merge_sync(body, current_user.id)
+    await db.commit()
+    return res
 
 
 

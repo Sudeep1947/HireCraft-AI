@@ -154,7 +154,7 @@ class TestSemanticSimilarity:
 
     def test_empty_text(self):
         score = MatchingEngine.calculate_semantic_similarity("", "hello")
-        assert score == 30
+        assert score == 0
 
     def test_similar_text(self):
         score = MatchingEngine.calculate_semantic_similarity(

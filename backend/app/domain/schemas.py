@@ -177,16 +177,51 @@ class AdminUserListItem(BaseModel):
     is_active: bool
     is_verified: bool
     roles: list[str] = []
+    account_status: str = "active"
+    organization_names: list[str] = []
+    organization_ids: list[str] = []
     created_at: datetime
     updated_at: datetime
 
     model_config = {"from_attributes": True}
 
 
+class AdminUserStats(BaseModel):
+    total_users: int = 0
+    active_users: int = 0
+    pending_approval: int = 0
+    suspended_users: int = 0
+    role_breakdown: dict[str, int] = {}
+
+
+class AdminUserPaginatedResponse(BaseModel):
+    items: list[AdminUserListItem]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    stats: AdminUserStats
+
+
+class UserStatusUpdateRequest(BaseModel):
+    status: str
+    reason: str | None = None
+
+
+class UserUpdateRequest(BaseModel):
+    full_name: str | None = None
+    email: str | None = None
+    roles: list[str] | None = None
+
+
 class AuditLogResponse(BaseModel):
     id: uuid.UUID
     user_id: uuid.UUID | None
+    user_name: str | None = None
+    user_email: str | None = None
     action: str
+    action_label: str | None = None
+    category: str | None = None
     resource_type: str | None
     resource_id: str | None
     details: dict | None
@@ -195,3 +230,39 @@ class AuditLogResponse(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class AuditLogStats(BaseModel):
+    total_events: int = 0
+    auth_events: int = 0
+    admin_events: int = 0
+    user_activities: int = 0
+    failed_events: int = 0
+
+
+class AuditLogPaginatedResponse(BaseModel):
+    items: list[AuditLogResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    stats: AuditLogStats
+
+
+class OAuthUrlResponse(BaseModel):
+    provider: str
+    url: str
+    state: str
+
+
+class OAuthCallbackRequest(BaseModel):
+    code: str = Field(..., min_length=1)
+    state: str | None = None
+    redirect_uri: str | None = None
+
+
+class DevOAuthLoginRequest(BaseModel):
+    email: EmailStr
+    provider: str = Field(default="google")
+    full_name: str | None = None
+

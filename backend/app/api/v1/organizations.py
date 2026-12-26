@@ -1,7 +1,9 @@
 """Organization management endpoints."""
 import uuid
 
-from fastapi import APIRouter, Depends, Request
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -10,7 +12,9 @@ from app.api.deps import (
     require_permission,
     RequireOrgMembership,
 )
+from app.core.config import get_settings
 from app.core.permissions import Permission
+from app.domain.enums import AuditEventType
 from app.domain.models import User
 from app.domain.schemas_organization import (
     InvitationCreate,
@@ -33,14 +37,27 @@ from app.repositories.organization import OrganizationRepository
 router = APIRouter(prefix="/organizations", tags=["organizations"])
 
 
+def _build_accept_url(raw_token: str) -> str:
+    """The exact invite link delivered to the invitee (config-driven)."""
+    return get_settings().frontend_url(f"/invite/{raw_token}")
+
+
 # ── Organization CRUD ────────────────────────────────────────────────
 
 @router.post("", response_model=OrganizationResponse, status_code=201)
 async def create_organization(
     body: OrganizationCreate,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    current_user: User = Depends(
+        require_permission(Permission.PLATFORM_ORG_MANAGE, strict_auth=True)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
+    """Create an organization. Platform super admin only.
+
+    The creator is added as the organization's first ``organization_admin``;
+    no other memberships, invitations, or global privileges are granted.
+    """
     svc = OrganizationService(db)
     org = await svc.create_organization(
         name=body.name,
@@ -49,10 +66,89 @@ async def create_organization(
         description=body.description,
         official_email=body.official_email,
         domain=body.domain,
+        logo_url=body.logo_url,
+        industry=body.industry,
+        website=body.website,
+        location=body.location,
+        status=body.status,
     )
+
+    request_id = getattr(request.state, "request_id", None)
+    client = request.client
     audit = AuditService(db)
-    await audit.log("organization_created", "org_create", user_id=current_user.id, details={"org_id": str(org.id), "slug": body.slug})
+    await audit.log(
+        AuditEventType.ORGANIZATION_CREATED,
+        "organization_create",
+        user_id=current_user.id,
+        organization_id=org.id,
+        resource_type="organization",
+        resource_id=str(org.id),
+        details={
+            "request_id": request_id,
+            "organization_name": org.name,
+            "organization_slug": org.slug,
+            "actor_roles": sorted({ur.role.name for ur in current_user.roles}),
+        },
+        ip_address=client.host if client else None,
+        user_agent=request.headers.get("user-agent"),
+    )
     return org
+
+
+UPLOAD_ORG_LOGOS_DIR = Path("uploads/organizations")
+UPLOAD_ORG_LOGOS_DIR.mkdir(parents=True, exist_ok=True)
+ALLOWED_LOGO_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".svg"}
+ALLOWED_LOGO_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp", "image/svg+xml"}
+MAX_LOGO_SIZE = 5 * 1024 * 1024
+
+
+@router.post("/logo")
+async def upload_organization_logo(
+    file: UploadFile = File(...),
+    current_user: User = Depends(
+        require_permission(Permission.PLATFORM_ORG_MANAGE, strict_auth=True)
+    ),
+):
+    """Securely upload an organization logo. Platform admin only."""
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in ALLOWED_LOGO_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid file type. Allowed extensions: {', '.join(sorted(ALLOWED_LOGO_EXTENSIONS))}",
+        )
+    if file.content_type and file.content_type.lower() not in ALLOWED_LOGO_CONTENT_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid content type {file.content_type}. Must be a valid image.",
+        )
+
+    contents = await file.read()
+    if not contents:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(contents) > MAX_LOGO_SIZE:
+        raise HTTPException(status_code=400, detail="File size exceeds 5 MB limit.")
+
+    # Rejection of executable code / magic byte inspection
+    if contents.startswith(b"MZ") or contents.startswith(b"\x7fELF") or b"<?php" in contents[:512]:
+        raise HTTPException(status_code=400, detail="Invalid image content.")
+
+    filename = f"{uuid.uuid4().hex}{ext}"
+    filepath = UPLOAD_ORG_LOGOS_DIR / filename
+    filepath.write_bytes(contents)
+    logo_url = f"/uploads/organizations/{filename}"
+    return {"logo_url": logo_url}
+
+
+@router.get("", response_model=list[OrganizationResponse])
+async def list_all_organizations(
+    current_user: User = Depends(
+        require_permission(Permission.PLATFORM_ORG_MANAGE, strict_auth=True)
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    """List all organizations. Platform super admin only."""
+    svc = OrganizationService(db)
+    return await svc.list_all_organizations()
 
 
 @router.get("/{organization_id}", response_model=OrganizationResponse)
@@ -93,12 +189,65 @@ async def list_my_organizations(
     db: AsyncSession = Depends(get_db),
 ):
     svc = OrganizationService(db)
+    user_role_names = {ur.role.name for ur in current_user.roles}
+    if user_role_names.intersection({"super_admin", "admin"}):
+        return await svc.list_all_organizations()
+
     memberships = await svc.get_user_memberships(current_user.id)
     org_ids = [m.organization_id for m in memberships]
     org_repo = OrganizationRepository(db)
     orgs = await org_repo.get_by_ids(org_ids)
     org_map = {str(o.id): o for o in orgs}
     return [org_map[str(m.organization_id)] for m in memberships if str(m.organization_id) in org_map]
+
+
+@router.get("/{organization_id}/overview")
+async def get_organization_overview(
+    organization_id: uuid.UUID,
+    current_user: User = Depends(RequireOrgMembership("organization_admin", "hr_manager")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return overview statistics for the selected organization."""
+    from sqlalchemy import func, select
+    from app.domain.models import OrganizationMembership, Invitation
+
+    svc = OrganizationService(db)
+    org = await svc.get_organization(organization_id)
+    if not org:
+        raise HTTPException(status_code=404, detail="Organization not found")
+
+    members = await svc.get_org_members(organization_id)
+    inv_svc = InvitationService(db)
+    invitations = await inv_svc.list_organization_invitations(organization_id)
+
+    total_members = len(members)
+    hr_managers_count = sum(1 for m in members if m.role == "hr_manager")
+    recruiters_count = sum(1 for m in members if m.role == "recruiter")
+    org_admins_count = sum(1 for m in members if m.role == "organization_admin")
+    active_members_count = sum(1 for m in members if getattr(m, "status", "active") == "active")
+    suspended_members_count = sum(1 for m in members if getattr(m, "status", "active") == "suspended")
+    pending_invitations_count = sum(1 for i in invitations if i.status == "pending")
+
+    return {
+        "organization": {
+            "id": str(org.id),
+            "name": org.name,
+            "slug": org.slug,
+            "domain": org.domain,
+            "official_email": org.official_email,
+            "description": org.description,
+            "created_at": org.created_at.isoformat() if org.created_at else None,
+        },
+        "stats": {
+            "total_members": total_members,
+            "hr_managers": hr_managers_count,
+            "recruiters": recruiters_count,
+            "org_admins": org_admins_count,
+            "active_members": active_members_count,
+            "suspended_members": suspended_members_count,
+            "pending_invitations": pending_invitations_count,
+        },
+    }
 
 
 # ── Membership Management ────────────────────────────────────────────
@@ -196,6 +345,7 @@ async def create_invitation(
         created_at=invitation.created_at,
         accepted_at=invitation.accepted_at,
         email_status=_email_result.get("status", "unknown"),
+        accept_url=_build_accept_url(raw_token),
     )
 
 
@@ -269,4 +419,5 @@ async def resend_invitation(
         created_at=invitation.created_at,
         accepted_at=invitation.accepted_at,
         email_status=_email_result.get("status", "unknown"),
+        accept_url=_build_accept_url(raw_token),
     )

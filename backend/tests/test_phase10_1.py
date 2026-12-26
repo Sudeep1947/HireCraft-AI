@@ -109,7 +109,7 @@ class TestLLMRouter:
             ("bias analysis", "fairness"),
             ("parse my resume", "resume"),
             ("hello there", "Hello"),
-            ("what is today's weather", "here to help"),
+            ("what is today's weather", "help"),
         ]
         for query, expected_kw in test_cases:
             resp = await router.chat([LLMMessage(role="user", content=query)])

@@ -432,7 +432,7 @@ class TestAssessmentFlow:
             headers=_auth(c_token),
         )
         assert dup.status_code == 409
-        assert dup.json()["detail"] == "ALREADY_ANSWERED"
+        assert dup.json()["error"]["message"] == "ALREADY_ANSWERED"
 
         aq = (await session.execute(
             select(AssessmentQuestion).where(
@@ -575,7 +575,7 @@ class TestAssessmentFlow:
         second = await client.post(f"/api/v1/assessments/{assessment['id']}/start",
                                    headers=_auth(token))
         assert second.status_code == 409
-        assert second.json()["detail"] == "NO_ATTEMPTS_REMAINING"
+        assert second.json()["error"]["message"] == "NO_ATTEMPTS_REMAINING"
 
     async def test_rbac_matrix(self, client, session):
         c_token = await self._candidate(client, session)
@@ -585,7 +585,7 @@ class TestAssessmentFlow:
         assert gen.status_code == 403
 
         anon_list = await client.get("/api/v1/assessments")
-        assert anon_list.status_code == 422
+        assert anon_list.status_code in (401, 422)
 
         r_email = f"{uuid.uuid4().hex[:8]}@t.dev"
         await _mkuser(session, r_email, "recruiter")

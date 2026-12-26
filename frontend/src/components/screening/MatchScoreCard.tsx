@@ -1,33 +1,73 @@
-import type { ScreeningResult, StrengthLevel, HiringRecommendation } from "../../types/screening";
+import type {
+  CandidateCompatibilityReport,
+  RequiredSkillsMatchDetail,
+  ScreeningResult,
+  StrengthLevel,
+  HiringRecommendation,
+  StructuredCompatibilityReport,
+  TransferableSkillMatch,
+} from "../../types/screening";
 
 const strengthColors: Record<StrengthLevel, string> = {
-  excellent: "text-green-600 bg-green-50",
-  good: "text-blue-600 bg-blue-50",
-  average: "text-yellow-600 bg-yellow-50",
-  low: "text-red-600 bg-red-50",
+  excellent: "badge-success",
+  good: "badge-info",
+  average: "badge-warning",
+  low: "badge-danger",
 };
 
 const recommendationColors: Record<HiringRecommendation, string> = {
-  strongly_recommend: "text-green-700 bg-green-100",
-  recommend: "text-blue-700 bg-blue-100",
-  consider: "text-yellow-700 bg-yellow-100",
-  not_recommended: "text-red-700 bg-red-100",
+  strongly_recommend: "badge-success",
+  recommend: "badge-info",
+  consider: "badge-warning",
+  not_recommended: "badge-danger",
 };
 
 function formatRecommendation(rec: string): string {
   return rec.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function requiredMatchDetail(
+  report?: StructuredCompatibilityReport | CandidateCompatibilityReport | null,
+): RequiredSkillsMatchDetail | null {
+  if (!report) return null;
+  if ("required_skills_match" in report) return report.required_skills_match;
+  if ("required_skills" in report) return report.required_skills;
+  return null;
+}
+
+function preferredMatchDetail(
+  report?: StructuredCompatibilityReport | CandidateCompatibilityReport | null,
+) {
+  if (!report) return null;
+  if ("preferred_skills_match" in report) return report.preferred_skills_match;
+  if ("preferred_skills" in report) return report.preferred_skills;
+  return null;
+}
+
+function transferableItems(
+  screening: ScreeningResult,
+  report?: StructuredCompatibilityReport | CandidateCompatibilityReport | null,
+): TransferableSkillMatch[] {
+  if (screening.transferable_skills && screening.transferable_skills.length > 0) {
+    return screening.transferable_skills;
+  }
+  return report?.transferable_skills_recognized ?? [];
+}
+
+function scoreBadge(score: number): string {
+  return score >= 80 ? "badge-success" : score >= 60 ? "badge-info" : score >= 40 ? "badge-warning" : "badge-danger";
+}
+
 function ScoreBar({ label, score }: { label: string; score: number }) {
   const color =
-    score >= 80 ? "bg-green-500" : score >= 60 ? "bg-blue-500" : score >= 40 ? "bg-yellow-500" : "bg-red-500";
+    score >= 80 ? "bg-emerald-500" : score >= 60 ? "bg-sky-500" : score >= 40 ? "bg-amber-500" : "bg-rose-500";
   return (
     <div className="flex items-center gap-3">
-      <span className="w-28 text-xs text-gray-600 shrink-0">{label}</span>
-      <div className="flex-1 h-2 bg-gray-200 rounded-full overflow-hidden">
+      <span className="w-28 text-xs text-ink-muted shrink-0">{label}</span>
+      <div className="h-2 flex-1 overflow-hidden rounded-full bg-gray-200">
         <div className={`h-full rounded-full ${color}`} style={{ width: `${score}%` }} />
       </div>
-      <span className="text-xs font-medium text-gray-700 w-8 text-right">{score}%</span>
+      <span className="text-xs font-medium text-ink w-8 text-right">{score}%</span>
     </div>
   );
 }
@@ -37,10 +77,22 @@ interface MatchScoreCardProps {
   candidateName?: string;
   jobTitle?: string;
   compact?: boolean;
+  /** Show weighting/contribution internals. Recruiter views only. */
+  showInternalDetails?: boolean;
 }
 
-export function MatchScoreCard({ screening, candidateName, jobTitle, compact }: MatchScoreCardProps) {
+export function MatchScoreCard({
+  screening,
+  candidateName,
+  jobTitle,
+  compact,
+  showInternalDetails = false,
+}: MatchScoreCardProps) {
   const overall = screening.overall_match_score;
+  const report = screening.explanation_report;
+  const required = requiredMatchDetail(report);
+  const preferred = preferredMatchDetail(report);
+  const transferable = transferableItems(screening, report);
   const circumference = 2 * Math.PI * 40;
   const offset = circumference - (overall / 100) * circumference;
   const overallColor =
@@ -48,7 +100,7 @@ export function MatchScoreCard({ screening, candidateName, jobTitle, compact }: 
 
   if (compact) {
     return (
-      <div className="flex items-center gap-3 p-3 rounded-lg border border-gray-200 bg-white">
+      <div className="card flex items-center gap-3 p-3">
         <svg width="48" height="48" viewBox="0 0 100 100" className="shrink-0">
           <circle cx="50" cy="50" r="40" fill="none" stroke="#e5e7eb" strokeWidth="8" />
           <circle
@@ -62,9 +114,9 @@ export function MatchScoreCard({ screening, candidateName, jobTitle, compact }: 
           </text>
         </svg>
         <div className="min-w-0">
-          {candidateName && <p className="text-sm font-medium text-gray-900 truncate">{candidateName}</p>}
-          {jobTitle && <p className="text-xs text-gray-500 truncate">{jobTitle}</p>}
-          <span className={`inline-block mt-1 px-2 py-0.5 text-xs font-medium rounded-full ${strengthColors[screening.strength_level as StrengthLevel] || "text-gray-600 bg-gray-50"}`}>
+          {candidateName && <p className="text-sm font-medium text-ink truncate">{candidateName}</p>}
+          {jobTitle && <p className="text-xs text-ink-muted truncate">{jobTitle}</p>}
+          <span className={`badge mt-1 ${strengthColors[screening.strength_level as StrengthLevel] || "badge-neutral"}`}>
             {screening.strength_level}
           </span>
         </div>
@@ -73,13 +125,13 @@ export function MatchScoreCard({ screening, candidateName, jobTitle, compact }: 
   }
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-6">
+    <div className="card p-6">
       <div className="flex items-start justify-between mb-4">
         <div>
-          {candidateName && <h3 className="text-lg font-semibold text-gray-900">{candidateName}</h3>}
-          {jobTitle && <p className="text-sm text-gray-500">{jobTitle}</p>}
+          {candidateName && <h3 className="text-lg font-semibold text-ink">{candidateName}</h3>}
+          {jobTitle && <p className="text-sm text-ink-muted">{jobTitle}</p>}
         </div>
-        <span className={`px-3 py-1 text-xs font-medium rounded-full ${recommendationColors[screening.recommendation as HiringRecommendation] || "text-gray-600 bg-gray-100"}`}>
+        <span className={`badge px-3 py-1 ${recommendationColors[screening.recommendation as HiringRecommendation] || "badge-neutral"}`}>
           {formatRecommendation(screening.recommendation)}
         </span>
       </div>
@@ -97,7 +149,7 @@ export function MatchScoreCard({ screening, candidateName, jobTitle, compact }: 
               className="text-2xl font-bold" fill={overallColor}>
               {overall}
             </text>
-            <text x="50" y="64" textAnchor="middle" className="text-xs fill-gray-500">
+            <text x="50" y="64" textAnchor="middle" className="text-xs fill-ink-muted">
               Overall
             </text>
           </svg>
@@ -115,10 +167,10 @@ export function MatchScoreCard({ screening, candidateName, jobTitle, compact }: 
 
       {screening.matched_skills && screening.matched_skills.length > 0 && (
         <div className="mb-4">
-          <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Matched Skills</p>
+          <p className="text-xs font-medium text-ink-muted uppercase tracking-wide mb-2">Matched Skills</p>
           <div className="flex flex-wrap gap-1.5">
             {screening.matched_skills.map((s) => (
-              <span key={s} className="px-2 py-0.5 text-xs font-medium bg-green-100 text-green-700 rounded-full">{s}</span>
+              <span key={s} className="badge badge-success">{s}</span>
             ))}
           </div>
         </div>
@@ -126,23 +178,178 @@ export function MatchScoreCard({ screening, candidateName, jobTitle, compact }: 
 
       {screening.missing_required_skills && screening.missing_required_skills.length > 0 && (
         <div className="mb-4">
-          <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Missing Required Skills</p>
+          <p className="text-xs font-medium text-ink-muted uppercase tracking-wide mb-2">Missing Required Skills</p>
           <div className="flex flex-wrap gap-1.5">
             {screening.missing_required_skills.map((s) => (
-              <span key={s} className="px-2 py-0.5 text-xs font-medium bg-red-100 text-red-700 rounded-full">{s}</span>
+              <span key={s} className="badge badge-danger">{s}</span>
             ))}
           </div>
+        </div>
+      )}
+
+      {required && (
+        <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
+              Required skills match
+            </p>
+            <span className={`badge ${scoreBadge(Math.round(required.percentage))}`}>
+              {required.matched_count}/{required.total_count} · {Math.round(required.percentage)}%
+            </span>
+          </div>
+          {required.transferable.length > 0 && (
+            <p className="mt-2 text-xs text-ink-muted">
+              Partially covered by transferable skills: {required.transferable.join(", ")}
+            </p>
+          )}
+        </div>
+      )}
+
+      {transferable.length > 0 && (
+        <div className="mb-4">
+          <p className="text-xs font-medium text-ink-muted uppercase tracking-wide mb-2">
+            Transferable Skills Recognised
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {transferable.map((item) => (
+              <span
+                key={`${item.candidate_skill}-${item.required_skill}`}
+                className="badge badge-warning"
+                title={item.explanation}
+              >
+                {item.candidate_skill} → {item.required_skill} ({Math.round(item.similarity * 100)}%)
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {preferred && preferred.total_count > 0 && (
+        <div className="mb-4">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-medium text-ink-muted uppercase tracking-wide">
+              Preferred Skills
+            </p>
+            <span className={`badge ${scoreBadge(Math.round(preferred.percentage))}`}>
+              {preferred.matched_count}/{preferred.total_count} · {Math.round(preferred.percentage)}%
+            </span>
+          </div>
+          {preferred.matched.length > 0 && (
+            <div className="mb-1.5 flex flex-wrap gap-1.5">
+              {preferred.matched.map((s) => (
+                <span key={`pref-${s}`} className="badge badge-info">{s}</span>
+              ))}
+            </div>
+          )}
+          {preferred.missing.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {preferred.missing.map((s) => (
+                <span key={`pref-miss-${s}`} className="badge badge-neutral">{s}</span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {(report?.experience_compatibility || report?.education_compatibility) && (
+        <div className="mb-4 grid gap-3 sm:grid-cols-2">
+          {report?.experience_compatibility && (
+            <div className="rounded-lg border border-gray-200 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">Experience</p>
+                <span className={`badge ${scoreBadge(report.experience_compatibility.score)}`}>
+                  {report.experience_compatibility.score}%
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-ink-muted">{report.experience_compatibility.details}</p>
+            </div>
+          )}
+          {report?.education_compatibility && (
+            <div className="rounded-lg border border-gray-200 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">Education</p>
+                <span className={`badge ${scoreBadge(report.education_compatibility.score)}`}>
+                  {report.education_compatibility.score}%
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-ink-muted">{report.education_compatibility.details}</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {report?.score_explanation && (
+        <div className="mb-4 rounded-lg border border-gray-200 bg-white p-3">
+          <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">Why this score</p>
+          <p className="mt-1 text-xs leading-relaxed text-ink-muted">{report.score_explanation}</p>
+        </div>
+      )}
+
+      {(report?.positive_contributors?.length || report?.missing_qualifications?.length) && (
+        <div className="mb-4 grid gap-3 sm:grid-cols-2">
+          {report?.positive_contributors && report.positive_contributors.length > 0 && (
+            <div>
+              <p className="mb-1 text-xs font-medium uppercase tracking-wide text-emerald-600">
+                Positive Contributors
+              </p>
+              <ul className="space-y-1">
+                {report.positive_contributors.map((item, index) => (
+                  <li key={`positive-${index}`} className="flex items-start gap-1 text-xs text-ink-muted">
+                    <span className="mt-0.5 text-emerald-500">+</span> {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {report?.missing_qualifications && report.missing_qualifications.length > 0 && (
+            <div>
+              <p className="mb-1 text-xs font-medium uppercase tracking-wide text-rose-600">
+                Missing / Partial Qualifications
+              </p>
+              <ul className="space-y-1">
+                {report.missing_qualifications.map((item, index) => (
+                  <li key={`missing-${index}`} className="flex items-start gap-1 text-xs text-ink-muted">
+                    <span className="mt-0.5 text-rose-500">-</span> {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
+      {showInternalDetails && report?.scoring_weights_applied && (
+        <div className="mb-4 rounded-lg border border-dashed border-gray-300 bg-gray-50 p-3">
+          <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
+            Scoring weights applied
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {Object.entries(report.scoring_weights_applied).map(([key, value]) => (
+              <span key={key} className="badge badge-neutral">
+                {key.replace(/_/g, " ")}: {Math.round(value * 100)}%
+              </span>
+            ))}
+          </div>
+          {report.dimension_contributions && report.dimension_contributions.length > 0 && (
+            <ul className="mt-2 space-y-1 text-xs text-ink-muted">
+              {report.dimension_contributions.map((item) => (
+                <li key={item.dimension}>
+                  {item.label}: {item.score}% × {Math.round(item.weight * 100)}% = {item.contribution.toFixed(1)} pts
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
       <div className="grid grid-cols-2 gap-4 mt-4">
         {screening.strengths && screening.strengths.length > 0 && (
           <div>
-            <p className="text-xs font-medium text-green-600 uppercase tracking-wide mb-1">Strengths</p>
+            <p className="text-xs font-medium text-emerald-600 uppercase tracking-wide mb-1">Strengths</p>
             <ul className="space-y-1">
               {screening.strengths.map((s, i) => (
-                <li key={i} className="text-xs text-gray-600 flex items-start gap-1">
-                  <span className="text-green-500 mt-0.5">+</span> {s}
+                <li key={i} className="text-xs text-ink-muted flex items-start gap-1">
+                  <span className="text-emerald-500 mt-0.5">+</span> {s}
                 </li>
               ))}
             </ul>
@@ -150,11 +357,11 @@ export function MatchScoreCard({ screening, candidateName, jobTitle, compact }: 
         )}
         {screening.weaknesses && screening.weaknesses.length > 0 && (
           <div>
-            <p className="text-xs font-medium text-red-600 uppercase tracking-wide mb-1">Weaknesses</p>
+            <p className="text-xs font-medium text-rose-600 uppercase tracking-wide mb-1">Weaknesses</p>
             <ul className="space-y-1">
               {screening.weaknesses.map((w, i) => (
-                <li key={i} className="text-xs text-gray-600 flex items-start gap-1">
-                  <span className="text-red-500 mt-0.5">-</span> {w}
+                <li key={i} className="text-xs text-ink-muted flex items-start gap-1">
+                  <span className="text-rose-500 mt-0.5">-</span> {w}
                 </li>
               ))}
             </ul>

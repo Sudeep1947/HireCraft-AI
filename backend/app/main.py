@@ -6,15 +6,17 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select, text
+from sqlalchemy import inspect, select, text
 
 from app.api.errors import register_error_handlers
 from app.api.v1 import (
     auth, candidates, candidate_jobs, dashboard, health, notifications,
     recruiter_jobs, resume_intelligence, screening, users, ai_intelligence,
-    xai, fairness, interview, analytics, agent, demo,
- assessments,
-    organizations, invitations, simulations,
+    xai, fairness, interview, interview_video, analytics, agent, demo,
+    assessments, organizations, invitations, simulations, sandboxes, hr,
+    simulation_reports, simulation_experiments, access_requests,
+    admin_access_requests, post_hiring, matching, resumes, search,
+    ai_evaluation,
 )
 from app.skill2job import skill2job_router
 from app.core.config import get_settings
@@ -26,6 +28,7 @@ from app.db.base import Base
 from app.db.session import async_session_factory, engine
 from app.domain.enums import AccountStatus
 from app.domain.models import Organization, OrganizationMembership, Role, User, UserRole
+from app.domain import evaluation_models as _evaluation_models  # noqa: F401 - registers table for create_all
 from app.repositories.user import UserRepository
 
 settings = get_settings()
@@ -53,27 +56,49 @@ async def _ensure_roles() -> None:
 
 
 async def _seed_admin() -> None:
+    """Create the initial super_admin account only when explicitly configured.
+
+    Never embeds a hardcoded password in source code. Set
+    ``BOOTSTRAP_ADMIN_PASSWORD`` (and optionally ``BOOTSTRAP_ADMIN_EMAIL``) in
+    the environment for one-time bootstrapping, then unset it and rotate the
+    password after first login.
+    """
+    bootstrap_password = (settings.bootstrap_admin_password or "").strip()
+    bootstrap_email = (settings.bootstrap_admin_email or "admin@hirecraft.ai").strip().lower()
+
     async with async_session_factory() as session:
         repo = UserRepository(session)
-        admin_user = await repo.get_by_email("admin@hirecraft.ai")
-        if not admin_user:
-            admin_user = await repo.create(
-                full_name="System Admin",
-                email="admin@hirecraft.ai",
-                password_hash=hash_password("Admin@12345"),
-                is_active=True,
-                is_verified=True,
-                account_status=AccountStatus.ACTIVE.value,
+        admin_user = await repo.get_by_email(bootstrap_email)
+        if admin_user:
+            return
+        if not bootstrap_password:
+            logger.info(
+                "Skipping automatic admin seeding: BOOTSTRAP_ADMIN_PASSWORD is not configured."
             )
-            admin_role = await repo.find_role_by_name("super_admin")
+            return
+        if bootstrap_password.lower() in {"admin@12345", "password", "changeme", "secret"} or len(bootstrap_password) < 12:
+            logger.warning(
+                "Skipping automatic admin seeding: BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters and not a default password."
+            )
+            return
+
+        admin_user = await repo.create(
+            full_name="System Admin",
+            email=bootstrap_email,
+            password_hash=hash_password(bootstrap_password),
+            is_active=True,
+            is_verified=True,
+            account_status=AccountStatus.ACTIVE.value,
+        )
+        admin_role = await repo.find_role_by_name("super_admin")
+        if admin_role:
+            await repo.assign_role(admin_user.id, admin_role.id)
+        else:
+            admin_role = await repo.find_role_by_name("admin")
             if admin_role:
                 await repo.assign_role(admin_user.id, admin_role.id)
-            else:
-                admin_role = await repo.find_role_by_name("admin")
-                if admin_role:
-                    await repo.assign_role(admin_user.id, admin_role.id)
-            await session.commit()
-            logger.info("Admin account seeded: admin@hirecraft.ai (super_admin)")
+        await session.commit()
+        logger.info("Admin account bootstrapped: %s (super_admin)", bootstrap_email)
 
 
 async def _seed_demo_organizations() -> None:
@@ -153,6 +178,136 @@ async def _seed_demo_organizations() -> None:
             await session.commit()
 
 
+# Columns added to the model after their table was first created. `create_all`
+# only creates missing tables and never adds columns to pre-existing ones, so
+# older databases would otherwise be missing these. Applied additively and
+# idempotently at startup (fresh DBs get them from the model metadata).
+_ADDITIVE_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("candidate_profiles", "interests", "JSON"),
+    ("candidate_profiles", "avatar_url", "VARCHAR(500)"),
+    ("job_applications", "decision_reason", "VARCHAR(255)"),
+    ("job_applications", "decision_comment", "TEXT"),
+    (
+        "job_applications",
+        "decided_by",
+        "CHAR(32) REFERENCES users(id) ON DELETE SET NULL",
+    ),
+    ("job_applications", "decided_at", "TIMESTAMP"),
+    (
+        "job_applications",
+        "screening_status",
+        "VARCHAR(20) NOT NULL DEFAULT 'not_started'",
+    ),
+    (
+        "job_applications",
+        "screening_attempts",
+        "INTEGER NOT NULL DEFAULT 0",
+    ),
+    ("job_applications", "screening_task_id", "VARCHAR(255)"),
+    ("job_applications", "screening_error", "TEXT"),
+    ("job_applications", "screening_started_at", "TIMESTAMP"),
+    ("job_applications", "screening_completed_at", "TIMESTAMP"),
+    (
+        "screening_results",
+        "application_id",
+        "CHAR(32) REFERENCES job_applications(id) ON DELETE CASCADE",
+    ),
+    # Phase 1 semantic matching: job-specific weights and the stored evidence
+    # that produced each compatibility score. JSON keeps the shape evolvable
+    # without a second migration for every new explanation field.
+    ("jobs", "scoring_weights", "JSON"),
+    ("screening_results", "transferable_skills", "JSON"),
+    ("screening_results", "scoring_weights", "JSON"),
+    ("screening_results", "match_details", "JSON"),
+    ("screening_results", "explanation_report", "JSON"),
+    (
+        "skill2job_training_progress",
+        "evidence_state",
+        "VARCHAR(30) NOT NULL DEFAULT 'not_started'",
+    ),
+    ("skill2job_training_progress", "learning_hours", "FLOAT"),
+    # Phase 14: the shared interview room. ``TIMESTAMP`` rather than the
+    # ``DATETIME`` spelled by the entries above, because PostgreSQL has no
+    # ``DATETIME`` type and accepts ``TIMESTAMP``, while SQLite accepts any type
+    # name. The portable spelling costs nothing and works on both engines.
+    ("interviews", "room_id", "VARCHAR(64)"),
+    ("interviews", "timezone", "VARCHAR(64) NOT NULL DEFAULT 'UTC'"),
+    ("interviews", "candidate_joined_at", "TIMESTAMP"),
+    ("interviews", "recruiter_joined_at", "TIMESTAMP"),
+    # Phase 15: interview stage + reschedule marker, and the application's HR
+    # advancement marker. Additive and defaulted/nullable so older databases gain
+    # them without a backfill and every existing row keeps its current meaning.
+    ("interviews", "stage", "VARCHAR(20) NOT NULL DEFAULT 'recruiter'"),
+    ("interviews", "rescheduled_at", "TIMESTAMP"),
+    ("job_applications", "advanced_to_hr_at", "TIMESTAMP"),
+    (
+        "job_applications",
+        "advanced_to_hr_by",
+        "CHAR(32) REFERENCES users(id) ON DELETE SET NULL",
+    ),
+    ("organizations", "industry", "VARCHAR(255)"),
+    ("organizations", "website", "VARCHAR(500)"),
+    ("organizations", "location", "VARCHAR(255)"),
+    ("employees", "is_finalized", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("employees", "finalized_at", "TIMESTAMP"),
+    ("employees", "finalized_reason", "TEXT"),
+    ("employees", "reopened_at", "TIMESTAMP"),
+    ("employees", "reopened_by_id", "CHAR(32) REFERENCES users(id) ON DELETE SET NULL"),
+    ("employees", "reopened_reason", "TEXT"),
+    ("job_applications", "is_finalized", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("job_applications", "finalized_at", "TIMESTAMP"),
+    # Standardized recruitment deadlines (backward-compatible nullable columns)
+    ("interviews", "completion_deadline", "TIMESTAMP"),
+    ("candidate_assessments", "submission_deadline", "TIMESTAMP"),
+    ("candidate_documents", "submission_deadline", "TIMESTAMP"),
+    ("candidate_documents", "extension_granted_until", "TIMESTAMP"),
+)
+
+
+def _apply_additive_columns(sync_conn) -> None:
+    inspector = inspect(sync_conn)
+    existing_tables = set(inspector.get_table_names())
+    is_pg = sync_conn.dialect.name == "postgresql"
+    for table, column, ddl in _ADDITIVE_COLUMNS:
+        if table not in existing_tables:
+            continue
+        if column in {c["name"] for c in inspector.get_columns(table)}:
+            continue
+        dialect_ddl = ddl.replace("CHAR(32)", "UUID") if is_pg else ddl
+        sync_conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {dialect_ddl}"))
+        logger.info("Added missing column %s.%s", table, column)
+
+    if "interviews" in existing_tables:
+        # ``ALTER TABLE ... ADD COLUMN`` cannot attach a uniqueness constraint, so
+        # the one-room-per-interview guarantee is a separate idempotent index. Rows
+        # that have not been joined yet hold NULL, and NULLs do not collide in
+        # either engine, so the many un-assigned rooms are not a problem.
+        sync_conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_interviews_room_id "
+                "ON interviews (room_id)"
+            )
+        )
+
+    if "screening_results" in existing_tables:
+        sync_conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS "
+                "ix_screening_results_application_id "
+                "ON screening_results (application_id)"
+            )
+        )
+        sync_conn.execute(
+            text(
+                "UPDATE screening_results SET application_id = ("
+                "SELECT ja.id FROM job_applications ja "
+                "WHERE ja.job_id = screening_results.job_id "
+                "AND ja.candidate_id = screening_results.candidate_id) "
+                "WHERE application_id IS NULL"
+            )
+        )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     configure_logging()
@@ -161,17 +316,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         # Idempotent, additive: creates any tables missing from the existing DB.
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-            try:
-                # Additive migration: adds the interests column to pre-existing
-                # candidate_profiles tables (fresh DBs create it via metadata).
-                await conn.execute(
-                    text(
-                        "ALTER TABLE candidate_profiles "
-                        "ADD COLUMN interests JSON"
-                    )
-                )
-            except Exception:
-                logger.info("candidate_profiles.interests column already present")
+            await conn.run_sync(_apply_additive_columns)
         await _ensure_roles()
         logger.info("Auth roles verified")
         await _seed_admin()
@@ -202,7 +347,7 @@ register_middleware(app)
 register_security_middleware(app)
 register_error_handlers(app)
 
-uploads_dir = Path("uploads")
+uploads_dir = Path(__file__).resolve().parent.parent / "uploads"
 uploads_dir.mkdir(exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
 
@@ -219,7 +364,9 @@ app.include_router(xai.router, prefix="/api/v1")
 app.include_router(fairness.router, prefix="/api/v1")
 app.include_router(dashboard.router, prefix="/api/v1")
 app.include_router(interview.router, prefix="/api/v1")
+app.include_router(interview_video.router, prefix="/api/v1")
 app.include_router(assessments.router, prefix="/api/v1")
+app.include_router(hr.router, prefix="/api/v1")
 app.include_router(analytics.router, prefix="/api/v1")
 app.include_router(agent.router, prefix="/api/v1")
 app.include_router(demo.router, prefix="/api/v1")
@@ -227,4 +374,16 @@ app.include_router(health.router, prefix="/api/v1")
 app.include_router(organizations.router, prefix="/api/v1")
 app.include_router(invitations.router, prefix="/api/v1")
 app.include_router(simulations.router, prefix="/api/v1")
+app.include_router(sandboxes.router, prefix="/api/v1")
+app.include_router(simulation_reports.router, prefix="/api/v1")
+app.include_router(simulation_experiments.router, prefix="/api/v1")
 app.include_router(skill2job_router, prefix="/api/v1")
+app.include_router(access_requests.router, prefix="/api/v1")
+app.include_router(admin_access_requests.router, prefix="/api/v1")
+app.include_router(post_hiring.router, prefix="/api/v1")
+app.include_router(matching.router, prefix="/api/v1")
+app.include_router(resumes.router, prefix="/api/v1")
+app.include_router(search.router, prefix="/api/v1")
+app.include_router(ai_evaluation.router, prefix="/api/v1")
+
+# reload trigger

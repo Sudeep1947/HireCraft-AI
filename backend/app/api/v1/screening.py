@@ -10,16 +10,20 @@ from app.domain.intel_schemas import (
     EvidenceIntelligenceResponse,
     JobIntelligenceResponse,
 )
-from app.domain.models import User
+from app.domain.models import Job, User
 from app.domain.screening_schemas import (
     CandidateComparisonRequest,
     CandidateComparisonResponse,
     CandidateMatchReportResponse,
+    JobScoringWeightsUpdate,
     RankingListResponse,
+    ScoringWeightsResponse,
     ScreeningConfig,
     ScreeningResultResponse,
     ScreeningTriggerResponse,
+    ScreeningWeights,
     SkillGapResponse,
+    StructuredExplanationReport,
 )
 from app.domain.schemas import MessageResponse
 from app.services.screening.access import (
@@ -28,6 +32,7 @@ from app.services.screening.access import (
     JobNotFoundError,
     authorize_job_access,
 )
+from app.services.screening.explanation_report import normalise_weights
 from app.services.screening.fit_service import FitService
 from app.services.screening.intel_service import CandidateIntelService
 from app.services.screening.screening_service import ScreeningService
@@ -71,6 +76,52 @@ async def screen_job_applicants(
         message=f"Screened {count} candidate(s) for '{job.title}'",
         job_id=job_id,
         candidates_screened=count,
+    )
+
+
+# ─── Recruiter: job-specific scoring weights ────────────────────────
+
+@router.get("/jobs/{job_id}/weights", response_model=ScoringWeightsResponse)
+async def get_job_scoring_weights(
+    job_id: uuid.UUID,
+    service: ScreeningService = Depends(_get_service),
+    current_user: User = Depends(require_role("hr", "recruiter")),
+):
+    try:
+        await authorize_job_access(service.session, job_id, current_user)
+    except (JobNotFoundError, JobAccessDeniedError) as exc:
+        raise _http_status_for_access_error(exc)
+    job = await service.session.get(Job, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    weights = normalise_weights(job.scoring_weights)
+    return ScoringWeightsResponse(
+        weights=ScreeningWeights(**weights),
+        total=round(sum(weights.values()), 6),
+    )
+
+
+@router.put("/jobs/{job_id}/weights", response_model=ScoringWeightsResponse)
+async def update_job_scoring_weights(
+    job_id: uuid.UUID,
+    body: JobScoringWeightsUpdate,
+    service: ScreeningService = Depends(_get_service),
+    current_user: User = Depends(require_role("hr", "recruiter")),
+):
+    try:
+        await authorize_job_access(service.session, job_id, current_user)
+    except (JobNotFoundError, JobAccessDeniedError) as exc:
+        raise _http_status_for_access_error(exc)
+    job = await service.session.get(Job, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    weights = body.weights.normalized()
+    job.scoring_weights = weights
+    service.session.add(job)
+    await service.session.commit()
+    return ScoringWeightsResponse(
+        weights=ScreeningWeights(**weights),
+        total=round(sum(weights.values()), 6),
     )
 
 
@@ -131,6 +182,32 @@ async def get_screening_result(
     return result["screening"]
 
 
+@router.get(
+    "/jobs/{job_id}/candidates/{candidate_id}/explanation-report",
+    response_model=StructuredExplanationReport,
+)
+async def get_screening_explanation_report(
+    job_id: uuid.UUID,
+    candidate_id: uuid.UUID,
+    service: ScreeningService = Depends(_get_service),
+    current_user: User = Depends(require_role("hr", "recruiter")),
+):
+    try:
+        await authorize_job_access(service.session, job_id, current_user)
+    except (JobNotFoundError, JobAccessDeniedError) as exc:
+        raise _http_status_for_access_error(exc)
+    result = await service.get_candidate_match_report(job_id, candidate_id)
+    if not result:
+        raise HTTPException(status_code=404, detail="Screening result not found")
+    report = result.get("explanation_report")
+    if not report:
+        raise HTTPException(
+            status_code=404,
+            detail="No explanation report stored. Re-screen the candidate to generate one.",
+        )
+    return report
+
+
 # ─── Recruiter: skill gap for a candidate ──────────────────────────
 
 @router.get("/jobs/{job_id}/candidates/{candidate_id}/skill-gap", response_model=SkillGapResponse)
@@ -150,18 +227,18 @@ async def get_skill_gap(
     return result["skill_gap"]
 
 
-# ─── Recruiter: compare candidates ─────────────────────────────────
+# ─── Recruiter & HR: compare candidates ─────────────────────────────────
 
 @router.post("/jobs/{job_id}/compare", response_model=CandidateComparisonResponse)
 async def compare_candidates(
     job_id: uuid.UUID,
     body: CandidateComparisonRequest,
     service: ScreeningService = Depends(_get_service),
-    current_user: User = Depends(require_role("hr", "recruiter")),
+    current_user: User = Depends(require_role("hr", "hr_manager", "recruiter", "admin", "super_admin", "organization_admin")),
 ):
     try:
         result = await service.compare_candidates(
-            job_id, body.candidate_ids, current_user.id,
+            job_id, body.candidate_ids, current_user,
         )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -221,6 +298,25 @@ async def get_candidate_job_intelligence(
 
 # ─── Candidate: my match for a job ─────────────────────────────────
 
+def _candidate_safe_screening(result: ScreeningResultResponse) -> ScreeningResultResponse:
+    """Strip recruiter-only weighting internals from a candidate-facing row."""
+    from app.services.screening.application_explanation_service import (
+        ApplicationExplanationService,
+    )
+
+    result.scoring_weights = None
+    if isinstance(result.match_details, dict):
+        result.match_details = {
+            key: value
+            for key, value in result.match_details.items()
+            if key != "dimension_scores"
+        }
+    result.explanation_report = ApplicationExplanationService.candidate_compatibility_report(
+        result.explanation_report,
+    )
+    return result
+
+
 @router.get("/jobs/{job_id}/my-match", response_model=CandidateMatchReportResponse)
 async def get_my_match(
     job_id: uuid.UUID,
@@ -230,7 +326,10 @@ async def get_my_match(
     result = await service.get_my_match_for_job(job_id, current_user.id)
     if not result:
         raise HTTPException(status_code=404, detail="No screening result found for this job")
-    screening_resp = ScreeningResultResponse.model_validate(result["screening"]) if result.get("screening") else None
+    screening_resp = (
+        _candidate_safe_screening(ScreeningResultResponse.model_validate(result["screening"]))
+        if result.get("screening") else None
+    )
     skill_gap_resp = SkillGapResponse.model_validate(result["skill_gap"]) if result.get("skill_gap") else None
     return CandidateMatchReportResponse(
         job_id=result["job_id"],
@@ -241,6 +340,8 @@ async def get_my_match(
         skill_gap=skill_gap_resp,
         interview_readiness_score=result.get("interview_readiness_score"),
         improvement_suggestions=result.get("improvement_suggestions"),
+        match_details=screening_resp.match_details if screening_resp else None,
+        explanation_report=screening_resp.explanation_report if screening_resp else None,
     )
 
 
@@ -252,4 +353,7 @@ async def get_my_screenings(
     current_user: User = Depends(require_role("candidate")),
 ):
     results = await service.screening_repo.list_by_candidate(current_user.id)
-    return results
+    return [
+        _candidate_safe_screening(ScreeningResultResponse.model_validate(result))
+        for result in results
+    ]

@@ -430,9 +430,9 @@ class Skill2JobService:
         return await PipelineOrchestrator(self._session).run(user_id)
 
     async def get_pipeline_trace(
-        self, user_id: uuid.UUID, run_id: str
+        self, user_id: uuid.UUID, run_id: str, is_admin: bool = False
     ) -> dict | None:
-        return await PipelineOrchestrator(self._session).get_trace(user_id, run_id)
+        return await PipelineOrchestrator(self._session).get_trace(user_id, run_id, is_admin=is_admin)
 
 
     # --- Phase 9: Time-to-Ready Engine ---
@@ -455,8 +455,8 @@ class Skill2JobService:
     ) -> list:
         return await self._time_to_ready_engine().compare_jobs(user_id, hours_per_week)
 
-    async def list_pipeline_traces(self, user_id: uuid.UUID, limit: int = 10) -> dict:
-        return await PipelineOrchestrator(self._session).list_traces(user_id, limit)
+    async def list_pipeline_traces(self, user_id: uuid.UUID, limit: int = 10, is_admin: bool = False) -> dict:
+        return await PipelineOrchestrator(self._session).list_traces(user_id, limit, is_admin=is_admin)
 
     # --- Phase 9: Learning Resource Intelligence ---
 
@@ -658,7 +658,7 @@ class Skill2JobService:
     # --- Skill Graph & Skill Proof aggregation (reused existing engines) ---
 
     async def _collect_skill_names(self, user_id: uuid.UUID) -> list[str]:
-        """Reuse the existing candidate intelligence skill summary (no duplication)."""
+        """Reuse candidate intelligence skill summary, profile skills, and perceived skills."""
         skill_names: list[str] = []
         try:
             profile_data = await self.get_profile(user_id)
@@ -675,7 +675,40 @@ class Skill2JobService:
                 for names in intelligence.skills_by_category.values():
                     skill_names.extend(names or [])
         except Exception:
-            skill_names = []
+            pass
+
+        # Also collect from candidate profile skills
+        try:
+            sections = await self._candidate_adapter.profile_sections(user_id)
+            for skill in sections.get("skills", []) or []:
+                raw = getattr(skill, "skill", None)
+                sname = getattr(raw, "name", None) if raw else None
+                if not sname and isinstance(skill, dict):
+                    sname = skill.get("name") or (skill.get("skill") or {}).get("name")
+                if sname:
+                    skill_names.append(str(sname))
+        except Exception:
+            pass
+
+        # Also collect from perceptions (e.g. uploaded resume / document)
+        try:
+            from sqlalchemy import select
+            from app.domain.skill2job_models import Skill2JobPerception
+
+            rows = (
+                await self._session.execute(
+                    select(Skill2JobPerception.result).where(Skill2JobPerception.user_id == user_id)
+                )
+            ).scalars().all()
+            for res in rows:
+                skills_list = (res.get("skills", []) if isinstance(res, dict) else (res or {}).get("skills", [])) or []
+                for item in skills_list:
+                    name = item.get("name") if isinstance(item, dict) else (str(item) if item else None)
+                    if name:
+                        skill_names.append(str(name))
+        except Exception:
+            pass
+
         seen: set = set()
         out: list[str] = []
         for name in skill_names:
@@ -867,7 +900,7 @@ class Skill2JobService:
             ).scalars().all()
             for res in rows:
                 for item in res.get("skills", []) if isinstance(res, dict) else (res or {}).get("skills", []):
-                    name = item.get("name") if isinstance(item, dict) else None
+                    name = item.get("name") if isinstance(item, dict) else (str(item) if item else None)
                     if name:
                         key = str(name).strip().lower()
                         perceived[key] = perceived.get(key, 0) + 1

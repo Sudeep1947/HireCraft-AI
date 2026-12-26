@@ -44,6 +44,7 @@ from app.services.candidate.resume_parser.structured_extractors import (
     SummaryExtractor,
 )
 from app.services.candidate.resume_parser.text_extractor import TextExtractor
+from app.services.screening.skill_graph import SkillGraph
 
 logger = logging.getLogger(__name__)
 
@@ -76,8 +77,14 @@ class ResumeIntelligenceEngine:
         experience = ExperienceExtractorV2.extract(sections.get("experience", ""))
         education = EducationMapper.extract(sections.get("education", ""))
         projects = ProjectExtractorV2.extract(sections.get("projects", ""))
-        certifications = CertificationMapper.extract(sections.get("certifications", ""))
-        languages = LanguageMapper.extract(sections.get("languages", ""))
+        certifications = CertificationMapper.extract(
+            sections.get("certifications", ""),
+            fallback_text=f"{sections.get('skills', '')}\n{sections.get('summary', '')}\n{sections.get('education', '')}",
+        )
+        languages = LanguageMapper.extract(
+            sections.get("languages", ""),
+            fallback_text=f"{sections.get('skills', '')}\n{sections.get('summary', '')}\n{sections.get('personal_info', '')}",
+        )
         summary = SummaryExtractor.extract(
             sections.get("summary"), sections.get("objective")
         )
@@ -87,10 +94,25 @@ class ResumeIntelligenceEngine:
         if not skills:
             warnings.append("No recognizable skills found")
 
+        def _is_soft(skill: NormalizedSkill) -> bool:
+            text = f"{skill.category or ''}".lower()
+            return "soft" in text
+
+        technical_skills = [s for s in skills if not _is_soft(s)]
+        soft_skills = [s for s in skills if _is_soft(s)]
+        transferable_map: dict[str, list[str]] = {}
+        for s in skills:
+            related = SkillGraph.get_related_skills(s.name)
+            if related:
+                transferable_map[s.name] = related[:5]
+
         profile = ResumeProfile(
             summary=summary,
             personal_info=personal_info or None,
             skills=skills,
+            technical_skills=technical_skills,
+            soft_skills=soft_skills,
+            transferable_skills=transferable_map,
             experience=experience,
             education=education,
             projects=projects,
@@ -251,6 +273,9 @@ class ResumeIntelligenceEngine:
         ]
 
         legacy_skills: list[dict[str, Any]] = []
+        legacy_technical: list[dict[str, Any]] = []
+        legacy_soft: list[dict[str, Any]] = []
+        transferable_skills: dict[str, list[str]] = {}
         for skill in skills:
             db_category = SkillMatcher._get_category(skill.name.lower())
             item = {
@@ -264,6 +289,14 @@ class ResumeIntelligenceEngine:
             if skill.inferred:
                 item["inferred"] = True
             legacy_skills.append(item)
+            if db_category == "soft_skills" or "soft" in f"{skill.category or ''}".lower():
+                legacy_soft.append(item)
+            else:
+                legacy_technical.append(item)
+
+            related = SkillGraph.get_related_skills(skill.name)
+            if related:
+                transferable_skills[skill.name] = related[:5]
 
         return {
             "raw_text": raw_text,
@@ -272,6 +305,9 @@ class ResumeIntelligenceEngine:
             "education": legacy_education,
             "experience": legacy_experience,
             "skills": legacy_skills,
+            "technical_skills": legacy_technical,
+            "soft_skills": legacy_soft,
+            "transferable_skills": transferable_skills,
             "projects": legacy_projects,
             "certifications": legacy_certifications,
             "languages": legacy_languages,

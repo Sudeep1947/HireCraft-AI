@@ -238,12 +238,36 @@ export interface ParsedData {
   education: Record<string, unknown>[] | null;
   experience: Record<string, unknown>[] | null;
   skills: Record<string, unknown>[] | null;
+  /** Technical skills separated from the full skills list by the parser. */
+  technical_skills: Record<string, unknown>[] | null;
+  /** Soft / interpersonal skills separated from the full skills list. */
+  soft_skills: Record<string, unknown>[] | null;
+  /**
+   * Transferable skill map: keys are job-required skills that the candidate
+   * does NOT have directly, values are the candidate skills that partially
+   * cover them (e.g. { "React": ["Angular", "Vue"] }).
+   */
+  transferable_skills: Record<string, string[]> | null;
   projects: Record<string, unknown>[] | null;
   certifications: Record<string, unknown>[] | null;
   languages: Record<string, unknown>[] | null;
   summary?: string | null;
   resume_profile?: Record<string, unknown> | null;
   created_at: string;
+}
+
+/** Payload for the PUT /resume/{id}/parsed endpoint. */
+export interface UpdateParsedResumeDataRequest {
+  skills?: Record<string, unknown>[];
+  technical_skills?: Record<string, unknown>[];
+  soft_skills?: Record<string, unknown>[];
+  education?: Record<string, unknown>[];
+  experience?: Record<string, unknown>[];
+  projects?: Record<string, unknown>[];
+  certifications?: Record<string, unknown>[];
+  languages?: Record<string, unknown>[];
+  summary?: string;
+  personal_info?: Record<string, unknown>;
 }
 
 export interface ResumeAnalysis {
@@ -280,6 +304,28 @@ export interface SkillSummaryItem {
   years: number | null;
 }
 
+export interface RecommendationItem {
+  title: string;
+  explanation: string;
+  priority: "High" | "Medium" | "Low" | string;
+  action_label: string;
+  action_path: string;
+  category: "profile" | "career" | string;
+}
+
+export interface SkillAnalysisData {
+  total_skills: number;
+  matched_skills: string[];
+  partial_skills: string[];
+  missing_skills: string[];
+  technical_skills: string[];
+  soft_skills: string[];
+  reference_job_title?: string | null;
+  reference_company?: string | null;
+  match_percentage: number;
+  explanation?: string | null;
+}
+
 export interface CandidateIntelligence {
   profile_id: string;
   total_experience_years: number;
@@ -294,6 +340,20 @@ export interface CandidateIntelligence {
   profile_strength: number;
   missing_sections: string[];
   recommendations: string[];
+
+  // Enhanced fields
+  highest_qualification_institution?: string | null;
+  highest_qualification_year?: number | null;
+  current_or_recent_role?: string | null;
+  recent_company?: string | null;
+  featured_project?: string | null;
+  featured_certification?: string | null;
+  profile_strength_category?: "Low" | "Moderate" | "Good" | "Excellent" | string | null;
+  profile_strength_breakdown?: Record<string, number> | null;
+  key_insights?: string[] | null;
+  detailed_recommendations?: RecommendationItem[] | null;
+  skill_analysis?: SkillAnalysisData | null;
+  updated_at?: string | null;
 }
 
 export interface SyncDiffItem {
@@ -302,6 +362,7 @@ export interface SyncDiffItem {
   parsed_value: string | null;
   profile_value: string | null;
   status: string;
+  item_index?: number | null;
 }
 
 export interface SyncActionResult {

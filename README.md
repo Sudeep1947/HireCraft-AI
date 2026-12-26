@@ -1,4 +1,81 @@
-# AI Hiring Copilot — Phase 4: HR / Admin Invitation Onboarding
+# HireCraft AI — AI-Powered Hiring and Career Intelligence Platform
+
+Enterprise multi-tenant hiring, AI screening, explainability, fairness governance, live WebRTC interviewing, post-hiring onboarding, and career intelligence platform built with **FastAPI**, **SQLAlchemy (Async)**, **Alembic**, **SQLite / PostgreSQL**, and **React + TypeScript + Vite**.
+
+> **Project Documentation:**
+> - **[PROJECT_VIVA_DOCUMENTATION.md](PROJECT_VIVA_DOCUMENTATION.md)** — Architecture, ER diagram, AI/XAI/fairness/Skill2Job workflows, security design, API domains, testing guide, and known limitations.
+> - **[MULTI_DEVICE_SETUP.md](MULTI_DEVICE_SETUP.md)** — Exact steps for running one central server and connecting multiple laptops over Wi-Fi/LAN.
+> - **[BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md)** — Backup, restore, and recovery guidance.
+
+---
+
+## Platform Capabilities
+
+| Area | Modules Implemented |
+|---|---|
+| **End-to-End Hiring Workflow** | Job posting → Candidate application → AI screening → Recruiter interview & feedback → Advance to HR → HR interview → Final decision → Offer letter + PDF generation → Document verification → Employee creation & onboarding |
+| **AI Intelligence & Explainability** | Structured resume parsing, semantic matching engine, XAI factor contributions & evidence, candidate comparison, Skill2Job readiness & gap analysis, non-mutating hiring simulations |
+| **AI Evaluation Dashboard** | Precision, recall, F1, accuracy, confusion matrix, ranking & parsing evaluation, model comparison, explainability quality checks, provider status, persisted evaluation history *(uses a small synthetic benchmark dataset — not production hiring accuracy)* |
+| **Security & Multi-Tenancy** | JWT access + rotating refresh tokens, bcrypt hashing, RBAC + organization isolation, prompt-injection safety, audit-log redaction, upload validation, WebSocket auth, explicit opt-in admin bootstrap (`BOOTSTRAP_ADMIN_PASSWORD`) |
+| **Live Interviews & Multi-Device** | Shared interview room, WebSocket signaling with role/direction checks, WebRTC audio/video + autoplay recovery, Vite LAN proxy (`ws: true`), configurable `VITE_API_BASE_URL` / `VITE_WS_BASE_URL` / `VITE_ICE_SERVERS`, health checks |
+
+---
+
+## Quick Start
+
+### Option 1: Local Development (SQLite)
+
+```powershell
+# 1. Backend
+cd backend
+python -m venv .venv
+.\.venv\Scripts\activate
+pip install -r requirements.txt
+copy .env.example .env
+# Optional: set BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD (12+ chars) for first-time admin setup
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+# 2. Frontend (separate terminal)
+cd frontend
+npm install
+npm run dev
+```
+
+### Option 2: Docker Compose (PostgreSQL + Redis)
+
+```bash
+cp .env.example .env
+# Set strong POSTGRES_PASSWORD, SECRET_KEY, and optional BOOTSTRAP_ADMIN_PASSWORD in .env
+docker compose up --build
+```
+
+> **Security note:** In `docker-compose.yml`, PostgreSQL (`127.0.0.1:5432`) and Redis (`127.0.0.1:6379`) are bound to localhost only so client devices cannot access databases directly. Never commit or zip `.env`, `backend/.env`, or `*.bak` files.
+
+### Running Tests & Build
+
+```powershell
+# Backend
+cd backend
+.\.venv\Scripts\python.exe -m pytest -q --asyncio-mode=auto
+
+# Frontend
+cd frontend
+npm test
+npm run build
+```
+
+### Multi-Device & WebRTC Notes
+
+- Connect client laptops to the central server over LAN as documented in [MULTI_DEVICE_SETUP.md](MULTI_DEVICE_SETUP.md).
+- Browser microphone/camera APIs (`getUserMedia`) require **HTTPS** or `localhost`. Plain `http://<LAN-IP>:5173` blocks mic/camera access on remote laptops.
+- Configure a **TURN server** via `VITE_ICE_SERVERS` when testing across strict/symmetric NATs or isolated Wi-Fi networks.
+
+---
+
+## Historical Phase Notes (Preserved)
+
+### AI Hiring Copilot — Phase 4: HR / Admin Invitation Onboarding
 
 Enterprise multi-tenant foundation for an AI-powered hiring and career intelligence platform.
 

@@ -93,18 +93,27 @@ class ReadinessEngine:
         required_skills = list(job.required_skills or [])
         preferred_skills = list(job.preferred_skills or [])
 
-        if not required_skills:
+        if not required_skills and preferred_skills:
+            # Fallback to preferred skills when required skills are not explicitly specified
+            target_eval_skills = preferred_skills
+        elif not required_skills:
+            # Never return 100% readiness simply because skill data is missing
             return ReadinessResult(
                 job_id=str(job.id),
                 job_title=job.title,
-                overall_readiness=1.0,
-                skill_coverage=1.0,
-                evidence_quality=1.0,
+                overall_readiness=0.0,
+                skill_coverage=0.0,
+                evidence_quality=0.0,
                 total_required=0,
                 matched_count=0,
                 missing_count=0,
                 version=READINESS_VERSION,
+                recommendations=[
+                    "Target job specifies no required skills. Add skill requirements to compute accurate readiness."
+                ],
             )
+        else:
+            target_eval_skills = required_skills
 
         # Calculate per-skill readiness
         matched_lower = {s.lower() for s in candidate_skills}
@@ -112,14 +121,14 @@ class ReadinessEngine:
         critical_gaps: list[str] = []
 
         # Build importance map from gap demand data
-        importance_map = await self._build_importance_map(required_skills)
+        importance_map = await self._build_importance_map(target_eval_skills)
 
         total_importance = 0.0
         weighted_readiness = 0.0
         matched_count = 0
         evidence_scores: list[float] = []
 
-        for skill in required_skills:
+        for skill in target_eval_skills:
             key = skill.lower()
             importance = importance_map.get(key, 0.5)
             total_importance += importance
@@ -159,7 +168,7 @@ class ReadinessEngine:
                     critical_gaps.append(skill)
 
         # Calculate aggregate scores
-        skill_coverage = matched_count / len(required_skills) if required_skills else 1.0
+        skill_coverage = matched_count / len(target_eval_skills) if target_eval_skills else 0.0
         evidence_quality = (
             sum(evidence_scores) / len(evidence_scores) if evidence_scores else 0.0
         )
@@ -173,9 +182,9 @@ class ReadinessEngine:
             evidence_quality=round(evidence_quality, 4),
             critical_gaps=critical_gaps,
             evidence_breakdown=evidence_breakdown,
-            total_required=len(required_skills),
+            total_required=len(target_eval_skills),
             matched_count=matched_count,
-            missing_count=len(required_skills) - matched_count,
+            missing_count=len(target_eval_skills) - matched_count,
             version=READINESS_VERSION,
         )
 

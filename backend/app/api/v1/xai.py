@@ -14,6 +14,13 @@ from app.domain.screening_schemas import (
     FeatureImportanceResponse,
     RecommendationsResponse,
 )
+from app.services.screening.access import (
+    CandidateNotAccessibleError,
+    JobAccessDeniedError,
+    JobNotFoundError,
+    authorize_candidate_access,
+    authorize_job_access,
+)
 from app.services.screening.xai_engine import XAIEngine
 
 router = APIRouter(prefix="/xai", tags=["xai"])
@@ -33,8 +40,15 @@ async def explain_candidate(
     candidate_id: uuid.UUID,
     job_id: uuid.UUID | None = Query(None),
     engine: XAIEngine = Depends(_get_xai_engine),
-    current_user: User = Depends(require_role("hr", "recruiter")),
+    current_user: User = Depends(require_role("hr", "recruiter", "admin", "super_admin")),
 ):
+    try:
+        await authorize_candidate_access(engine.session, candidate_id, current_user)
+        if job_id:
+            await authorize_job_access(engine.session, job_id, current_user)
+    except (CandidateNotAccessibleError, JobAccessDeniedError, JobNotFoundError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+
     result = await engine.explain_candidate(candidate_id, job_id)
     if "error" in result:
         raise HTTPException(status_code=404, detail=result["error"])
@@ -68,8 +82,15 @@ async def get_feature_importance(
     candidate_id: uuid.UUID,
     job_id: uuid.UUID | None = Query(None),
     engine: XAIEngine = Depends(_get_xai_engine),
-    current_user: User = Depends(require_role("hr", "recruiter")),
+    current_user: User = Depends(require_role("hr", "recruiter", "admin", "super_admin")),
 ):
+    try:
+        await authorize_candidate_access(engine.session, candidate_id, current_user)
+        if job_id:
+            await authorize_job_access(engine.session, job_id, current_user)
+    except (CandidateNotAccessibleError, JobAccessDeniedError, JobNotFoundError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+
     result = await engine.get_feature_importance(candidate_id, job_id)
     if "error" in result:
         raise HTTPException(status_code=404, detail=result["error"])
@@ -86,8 +107,15 @@ async def get_confidence(
     candidate_id: uuid.UUID,
     job_id: uuid.UUID | None = Query(None),
     engine: XAIEngine = Depends(_get_xai_engine),
-    current_user: User = Depends(require_role("hr", "recruiter")),
+    current_user: User = Depends(require_role("hr", "recruiter", "admin", "super_admin")),
 ):
+    try:
+        await authorize_candidate_access(engine.session, candidate_id, current_user)
+        if job_id:
+            await authorize_job_access(engine.session, job_id, current_user)
+    except (CandidateNotAccessibleError, JobAccessDeniedError, JobNotFoundError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+
     result = await engine.get_confidence_score(candidate_id, job_id)
     if "error" in result:
         raise HTTPException(status_code=404, detail=result["error"])
@@ -104,8 +132,15 @@ async def get_recommendations(
     candidate_id: uuid.UUID,
     job_id: uuid.UUID | None = Query(None),
     engine: XAIEngine = Depends(_get_xai_engine),
-    current_user: User = Depends(require_role("hr", "recruiter")),
+    current_user: User = Depends(require_role("hr", "recruiter", "admin", "super_admin")),
 ):
+    try:
+        await authorize_candidate_access(engine.session, candidate_id, current_user)
+        if job_id:
+            await authorize_job_access(engine.session, job_id, current_user)
+    except (CandidateNotAccessibleError, JobAccessDeniedError, JobNotFoundError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+
     result = await engine.get_recommendations(candidate_id, job_id)
     if "error" in result:
         raise HTTPException(status_code=404, detail=result["error"])
@@ -138,8 +173,14 @@ async def get_my_recommendations(
 async def compare_candidates(
     body: CandidateCompareRequest,
     engine: XAIEngine = Depends(_get_xai_engine),
-    current_user: User = Depends(require_role("hr", "recruiter")),
+    current_user: User = Depends(require_role("hr", "recruiter", "admin", "super_admin")),
 ):
+    if body.job_id:
+        try:
+            await authorize_job_access(engine.session, body.job_id, current_user)
+        except (JobNotFoundError, JobAccessDeniedError) as exc:
+            raise HTTPException(status_code=403, detail=str(exc))
+
     result = await engine.compare_candidates(body.candidate_ids, body.job_id)
     if "error" in result:
         raise HTTPException(status_code=400, detail=result["error"])

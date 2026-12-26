@@ -96,6 +96,16 @@ class AnswerEvaluator:
         )
         follow_ups = cls._generate_follow_ups(category, overall, skill)
 
+        strengths: list[str] = []
+        if technical_accuracy >= 75:
+            strengths.append(f"Strong domain technical accuracy and terminology mastery ({technical_accuracy}/100)")
+        if communication >= 75:
+            strengths.append(f"Clear and structured communication ({communication}/100)")
+        if problem_solving >= 75:
+            strengths.append("Structured problem solving approach with trade-off consideration")
+        if relevance >= 80:
+            strengths.append("Directly addressed the question prompt without digression")
+
         return {
             "technical_accuracy": technical_accuracy,
             "completeness": completeness,
@@ -105,8 +115,13 @@ class AnswerEvaluator:
             "relevance": relevance,
             "overall_score": overall,
             "feedback": feedback,
+            "strengths": strengths,
+            "improvement_areas": suggestions,
             "improvement_suggestions": suggestions,
             "follow_up_questions": follow_ups,
+            "evaluation_method": "rule_based_heuristic",
+            "no_biometric_proxies": True,
+            "requires_human_approval": True,
         }
 
     @classmethod

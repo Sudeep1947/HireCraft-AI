@@ -42,11 +42,8 @@ async def test_health_public_returns_available(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_capabilities_requires_authentication(client: AsyncClient):
-    # Missing Authorization header is rejected by FastAPI's required-header
-    # validation (422) — the platform-wide get_current_user convention. Invalid
-    # tokens are rejected with 401 (see test_capabilities_invalid_token_rejected).
     resp = await client.get("/api/v1/skill2job/capabilities")
-    assert resp.status_code == 422
+    assert resp.status_code in (401, 422)
 
 
 @pytest.mark.asyncio
@@ -60,9 +57,8 @@ async def test_capabilities_invalid_token_rejected(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_profile_requires_authentication(client: AsyncClient):
-    # See note in test_capabilities_requires_authentication.
     resp = await client.get("/api/v1/skill2job/profile")
-    assert resp.status_code == 422
+    assert resp.status_code in (401, 422)
 
 
 @pytest.mark.asyncio

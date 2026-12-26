@@ -46,6 +46,9 @@ class ParsedDataResponse(BaseModel):
     education: list | None
     experience: list | None
     skills: list | None
+    technical_skills: list | None = None
+    soft_skills: list | None = None
+    transferable_skills: list | dict | None = None
     projects: list | None
     certifications: list | None
     languages: list | None
@@ -124,3 +127,23 @@ class ParsingStatusResponse(BaseModel):
     status: str
     progress: int
     message: str | None = None
+
+
+class UpdateParsedResumeDataRequest(BaseModel):
+    """Candidate corrections to extracted resume data.
+
+    Only supplied fields are changed. ``skills`` accepts either canonical
+    skill strings or the full extracted skill dictionaries, so the existing
+    parsed payload can be round-tripped from the review UI.
+    """
+
+    personal_info: dict | None = None
+    education: list[dict] | None = None
+    experience: list[dict] | None = None
+    skills: list[dict] | list[str] | None = None
+    technical_skills: list[dict] | list[str] | None = None
+    soft_skills: list[dict] | list[str] | None = None
+    projects: list[dict] | None = None
+    certifications: list[dict] | None = None
+    languages: list[dict] | None = None
+    summary: str | None = None

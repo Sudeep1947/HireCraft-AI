@@ -1,0 +1,75 @@
+{
+  "benchmark_version": "1.0.0",
+  "dataset_description": "Human-labelled resume and job-description evaluation dataset for matching precision, recall, NDCG, and skill extraction benchmarks.",
+  "eval_jobs": [
+    {
+      "job_id": "job-fullstack-01",
+      "title": "Senior Full-Stack Engineer",
+      "description": "Looking for a Senior Full-Stack Engineer with strong Python (FastAPI/Django), React, PostgreSQL, Docker, and REST API design experience.",
+      "required_skills": ["Python", "FastAPI", "React", "PostgreSQL", "Docker"],
+      "preferred_skills": ["Kubernetes", "TypeScript", "Redis"],
+      "experience_required": "5 years",
+      "candidates": [
+        {
+          "candidate_id": "cand-fs-high",
+          "name": "Alex Chen",
+          "resume_text": "Alex Chen\nSenior Full-Stack Developer with 6 years experience.\nTechnical Skills: Python, FastAPI, React, TypeScript, PostgreSQL, Docker, Redis, Kubernetes, Git, CI/CD.\nExperience:\nStaff Software Engineer at CloudScale (2020-Present): Architected microservices with Python and FastAPI, frontend in React with TypeScript, PostgreSQL database clustering.\nSoftware Engineer at DevCo (2018-2020): Developed REST APIs in Django and React dashboards.",
+          "ground_truth_skills": ["Python", "FastAPI", "React", "TypeScript", "PostgreSQL", "Docker", "Redis", "Kubernetes", "Git"],
+          "ground_truth_relevance": 3
+        },
+        {
+          "candidate_id": "cand-fs-med",
+          "name": "Sarah Miller",
+          "resume_text": "Sarah Miller\nFull-Stack Web Developer with 3 years experience.\nSkills: Python, Django, React, JavaScript, MySQL, Docker, Git.\nExperience:\nFull Stack Engineer at WebStudio (2021-Present): Built web applications using Python Django framework, PostgreSQL, and React components.",
+          "ground_truth_skills": ["Python", "Django", "React", "JavaScript", "MySQL", "Docker", "Git", "PostgreSQL"],
+          "ground_truth_relevance": 2
+        },
+        {
+          "candidate_id": "cand-fs-marginal",
+          "name": "David Brown",
+          "resume_text": "David Brown\nFrontend Developer with 2 years experience.\nSkills: JavaScript, React, HTML5, CSS3, Redux, Node.js.\nExperience:\nFrontend Developer at AppWorks (2022-Present): Designed UI components with React and CSS.",
+          "ground_truth_skills": ["JavaScript", "React", "HTML5", "CSS3", "Redux", "Node.js"],
+          "ground_truth_relevance": 1
+        },
+        {
+          "candidate_id": "cand-fs-irrelevant",
+          "name": "Emily Watson",
+          "resume_text": "Emily Watson\nAccountant & Financial Analyst with 7 years experience.\nSkills: Financial Accounting, QuickBooks, Excel, Tax Preparation, GAAP, Budgeting, Financial Modeling.\nExperience:\nSenior Accountant at FinanceCorp (2017-Present): Managed general ledger and corporate financial statements.",
+          "ground_truth_skills": ["Financial Accounting", "QuickBooks", "Excel", "Tax Preparation", "Budgeting"],
+          "ground_truth_relevance": 0
+        }
+      ]
+    },
+    {
+      "job_id": "job-ml-02",
+      "title": "Machine Learning Engineer",
+      "description": "Seeking an ML Engineer proficient in Python, PyTorch, Scikit-Learn, MLOps, SQL, and natural language processing.",
+      "required_skills": ["Python", "PyTorch", "Scikit-Learn", "Machine Learning", "SQL"],
+      "preferred_skills": ["MLOps", "Transformers", "Docker"],
+      "experience_required": "3 years",
+      "candidates": [
+        {
+          "candidate_id": "cand-ml-high",
+          "name": "Priya Sharma",
+          "resume_text": "Priya Sharma\nMachine Learning Specialist with 4 years experience.\nSkills: Python, PyTorch, TensorFlow, Scikit-Learn, Machine Learning, Deep Learning, NLP, Transformers, SQL, Docker, MLOps.\nExperience:\nMachine Learning Engineer at AI Labs (2020-Present): Trained transformer models for document intelligence using PyTorch and deployed pipelines via Docker and MLflow.",
+          "ground_truth_skills": ["Python", "PyTorch", "TensorFlow", "Scikit-Learn", "Machine Learning", "Deep Learning", "NLP", "Transformers", "SQL", "Docker", "MLOps"],
+          "ground_truth_relevance": 3
+        },
+        {
+          "candidate_id": "cand-ml-med",
+          "name": "James Wilson",
+          "resume_text": "James Wilson\nData Analyst with Python and SQL experience.\nSkills: Python, Pandas, Scikit-Learn, SQL, Tableau, Statistics, Machine Learning basics.\nExperience:\nData Analyst at MarketMetric (2021-Present): Performed statistical regression analysis and customer churn modeling.",
+          "ground_truth_skills": ["Python", "Pandas", "Scikit-Learn", "SQL", "Tableau", "Statistics", "Machine Learning"],
+          "ground_truth_relevance": 2
+        },
+        {
+          "candidate_id": "cand-ml-irrelevant",
+          "name": "Michael Taylor",
+          "resume_text": "Michael Taylor\nGraphic Designer with 5 years experience.\nSkills: Adobe Photoshop, Illustrator, Figma, UI/UX Design, Typography, Branding.\nExperience:\nLead Designer at CreativePulse (2019-Present): Created visual brand identities and marketing collateral.",
+          "ground_truth_skills": ["Adobe Photoshop", "Illustrator", "Figma", "UI/UX Design", "Typography", "Branding"],
+          "ground_truth_relevance": 0
+        }
+      ]
+    }
+  ]
+}

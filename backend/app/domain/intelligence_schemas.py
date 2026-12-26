@@ -11,6 +11,28 @@ class SkillSummaryItem(BaseModel):
     years: float | None = None
 
 
+class RecommendationItem(BaseModel):
+    title: str
+    explanation: str
+    priority: str = "Medium"  # High, Medium, Low
+    action_label: str
+    action_path: str
+    category: str = "profile"  # profile or career
+
+
+class SkillAnalysisData(BaseModel):
+    total_skills: int
+    matched_skills: list[str] = []
+    partial_skills: list[str] = []
+    missing_skills: list[str] = []
+    technical_skills: list[str] = []
+    soft_skills: list[str] = []
+    reference_job_title: str | None = None
+    reference_company: str | None = None
+    match_percentage: int = 0
+    explanation: str | None = None
+
+
 class CandidateIntelligence(BaseModel):
     profile_id: uuid.UUID
     total_experience_years: float
@@ -26,6 +48,20 @@ class CandidateIntelligence(BaseModel):
     missing_sections: list[str]
     recommendations: list[str]
 
+    # Enhanced intelligence fields (backward-compatible defaults)
+    highest_qualification_institution: str | None = None
+    highest_qualification_year: int | None = None
+    current_or_recent_role: str | None = None
+    recent_company: str | None = None
+    featured_project: str | None = None
+    featured_certification: str | None = None
+    profile_strength_category: str | None = None  # "Low", "Moderate", "Good", "Excellent"
+    profile_strength_breakdown: dict[str, int] | None = None
+    key_insights: list[str] | None = None
+    detailed_recommendations: list[RecommendationItem] | None = None
+    skill_analysis: SkillAnalysisData | None = None
+    updated_at: datetime | None = None
+
     model_config = {"from_attributes": True}
 
 
@@ -35,6 +71,7 @@ class SyncDiffItem(BaseModel):
     parsed_value: str | None
     profile_value: str | None
     status: str = "pending"
+    item_index: int | None = None
 
 
 class SyncDiffResponse(BaseModel):
@@ -53,7 +90,7 @@ class SyncDiffResponse(BaseModel):
 class SyncActionRequest(BaseModel):
     resume_id: uuid.UUID
     section: str
-    action: str
+    action: str = "accept"
     item_index: int | None = None
     field: str | None = None
 

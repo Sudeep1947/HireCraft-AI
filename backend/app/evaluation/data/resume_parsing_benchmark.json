@@ -1,0 +1,138 @@
+{
+  "benchmark_version": "1.0.0",
+  "data_origin": "synthetic_annotated_benchmark",
+  "contains_real_pii": false,
+  "dataset_description": "Synthetic annotated resumes (no real candidate PII) for evaluating deterministic ResumeIntelligenceEngine extraction accuracy across skills, education, experience, and certifications.",
+  "resumes": [
+    {
+      "id": "syn-resume-fullstack-01",
+      "role_category": "Full-Stack Engineering",
+      "resume_text": "SYNTHETIC PROFILE 01\n\nSUMMARY\nFull-stack software engineer with 5 years of experience building web applications and REST APIs.\n\nSKILLS\nPython, FastAPI, React, TypeScript, PostgreSQL, Docker, Redis, Git\n\nEXPERIENCE\nSenior Software Engineer | CloudStack Systems | 2021 - Present\n- Built scalable microservices using Python and FastAPI.\n- Designed React and TypeScript dashboards reducing latency by 30%.\n\nSoftware Engineer | WebDev Solutions | 2019 - 2021\n- Developed PostgreSQL schemas and RESTful APIs.\n\nEDUCATION\nB.Tech in Computer Science\nState Engineering University, 2015 - 2019\n\nCERTIFICATIONS\nAWS Certified Solutions Architect\nDocker Certified Associate",
+      "ground_truth_skills": [
+        "Python",
+        "FastAPI",
+        "React",
+        "TypeScript",
+        "PostgreSQL",
+        "Docker",
+        "Redis",
+        "Git"
+      ],
+      "ground_truth_education": [
+        {
+          "degree": "B.Tech",
+          "institution": "State Engineering University"
+        }
+      ],
+      "ground_truth_experience": [
+        {
+          "title": "Senior Software Engineer",
+          "company": "CloudStack Systems"
+        },
+        {
+          "title": "Software Engineer",
+          "company": "WebDev Solutions"
+        }
+      ],
+      "ground_truth_certifications": [
+        "AWS Certified Solutions Architect",
+        "Docker Certified Associate"
+      ]
+    },
+    {
+      "id": "syn-resume-ml-02",
+      "role_category": "Machine Learning",
+      "resume_text": "SYNTHETIC PROFILE 02\n\nSUMMARY\nMachine learning engineer focused on NLP, computer vision, and MLOps pipelines.\n\nSKILLS\nPython, PyTorch, TensorFlow, Scikit-Learn, SQL, Machine Learning, NLP, Docker, Kubernetes\n\nEXPERIENCE\nMachine Learning Engineer | NeuralLabs Inc | 2022 - Present\n- Trained transformer NLP models with PyTorch and deployed via Docker.\n\nData Scientist | Insight Analytics | 2020 - 2022\n- Built churn prediction models using Scikit-Learn and SQL.\n\nEDUCATION\nM.Sc in Data Science\nNational Technology Institute, 2018 - 2020\n\nCERTIFICATIONS\nTensorFlow Developer Certificate\nMicrosoft Certified Azure Data Scientist",
+      "ground_truth_skills": [
+        "Python",
+        "PyTorch",
+        "TensorFlow",
+        "Scikit-Learn",
+        "SQL",
+        "Machine Learning",
+        "NLP",
+        "Docker",
+        "Kubernetes"
+      ],
+      "ground_truth_education": [
+        {
+          "degree": "M.Sc",
+          "institution": "National Technology Institute"
+        }
+      ],
+      "ground_truth_experience": [
+        {
+          "title": "Machine Learning Engineer",
+          "company": "NeuralLabs Inc"
+        },
+        {
+          "title": "Data Scientist",
+          "company": "Insight Analytics"
+        }
+      ],
+      "ground_truth_certifications": [
+        "TensorFlow Developer Certificate",
+        "Microsoft Certified Azure Data Scientist"
+      ]
+    },
+    {
+      "id": "syn-resume-devops-03",
+      "role_category": "Cloud & DevOps",
+      "resume_text": "SYNTHETIC PROFILE 03\n\nSUMMARY\nCloud infrastructure and DevOps engineer specializing in CI/CD, Linux, and Kubernetes.\n\nSKILLS\nAWS, Terraform, Kubernetes, Docker, Linux, Jenkins, Python, Bash, Prometheus\n\nEXPERIENCE\nDevOps Engineer | InfraCore Tech | 2021 - Present\n- Automated AWS provisioning with Terraform and Jenkins pipelines.\n- Managed production Kubernetes clusters monitored by Prometheus.\n\nEDUCATION\nB.E in Information Technology\nMetro Institute of Technology, 2016 - 2020\n\nCERTIFICATIONS\nCertified Kubernetes Administrator",
+      "ground_truth_skills": [
+        "AWS",
+        "Terraform",
+        "Kubernetes",
+        "Docker",
+        "Linux",
+        "Jenkins",
+        "Python",
+        "Bash",
+        "Prometheus"
+      ],
+      "ground_truth_education": [
+        {
+          "degree": "B.E",
+          "institution": "Metro Institute of Technology"
+        }
+      ],
+      "ground_truth_experience": [
+        {
+          "title": "DevOps Engineer",
+          "company": "InfraCore Tech"
+        }
+      ],
+      "ground_truth_certifications": [
+        "Certified Kubernetes Administrator"
+      ]
+    },
+    {
+      "id": "syn-resume-analyst-04",
+      "role_category": "Data & Business Analysis",
+      "resume_text": "SYNTHETIC PROFILE 04\n\nSUMMARY\nBusiness and data analyst experienced in SQL reporting, Excel modeling, and visualization.\n\nSKILLS\nSQL, Excel, Tableau, Power BI, Python, Statistics\n\nEXPERIENCE\nBusiness Analyst | MetricBridge Corp | 2020 - Present\n- Built executive KPI dashboards in Tableau and Power BI using SQL.\n- Automated monthly financial reporting workflows in Excel.\n\nEDUCATION\nMBA in Business Analytics\nGlobal School of Management, 2018 - 2020\n\nCERTIFICATIONS\nGoogle Data Analytics Professional Certificate",
+      "ground_truth_skills": [
+        "SQL",
+        "Excel",
+        "Tableau",
+        "Power BI",
+        "Python",
+        "Statistics"
+      ],
+      "ground_truth_education": [
+        {
+          "degree": "MBA",
+          "institution": "Global School of Management"
+        }
+      ],
+      "ground_truth_experience": [
+        {
+          "title": "Business Analyst",
+          "company": "MetricBridge Corp"
+        }
+      ],
+      "ground_truth_certifications": [
+        "Google Data Analytics Professional Certificate"
+      ]
+    }
+  ]
+}

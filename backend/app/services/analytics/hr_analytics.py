@@ -1,11 +1,9 @@
-"""HR Analytics Service — Module 3."""
+"""HR Analytics & Insights Service — Real database calculations."""
 
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone, timedelta
 
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.analytics_schemas import (
@@ -14,9 +12,9 @@ from app.domain.analytics_schemas import (
     ChartDataset,
     DataDistribution,
     HRAnalyticsResponse,
+    HRInsightsResponse,
     StatusBreakdown,
 )
-from app.domain.models import JobApplication, User, UserRole
 from app.repositories.analytics.analytics import AnalyticsRepository
 
 
@@ -25,58 +23,130 @@ class HRAnalyticsService:
         self.repo = AnalyticsRepository(session)
         self._s = session
 
-    async def get_hr_analytics(self) -> HRAnalyticsResponse:
-        total_headcount = await self.repo.count_users()
-        open_positions = await self.repo.count_jobs("published")
-        total_apps = await self.repo.count_applications()
-        avg_score = await self.repo.avg_screening_score()
+    async def get_hr_analytics(self, org_id: uuid.UUID | None = None) -> HRAnalyticsResponse:
+        data = await self.repo.get_hr_analytics_data(org_id=org_id)
 
-        hire_rate = min(1.0, avg_score / 100) if avg_score else 0.0
+        department_distribution = [
+            DataDistribution(label=d["label"], count=d["count"], percentage=d["percentage"])
+            for d in data["department_distribution"]
+        ]
 
-        app_status = await self.repo.applications_by_status()
-        total = max(sum(s["count"] for s in app_status), 1)
+        gender_distribution = [
+            DataDistribution(label=g["label"], count=g["count"], percentage=g["percentage"])
+            for g in data["gender_distribution"]
+        ]
+
         hiring_funnel = [
-            StatusBreakdown(status=s["status"], count=s["count"], percentage=round(s["count"] / total * 100, 1))
-            for s in app_status
+            StatusBreakdown(status=f["status"], count=f["count"], percentage=f["percentage"])
+            for f in data["hiring_funnel"]
         ]
 
-        app_trend = await self.repo.applications_trend(30)
-        labels = [d["label"] for d in app_trend] or ["No data"]
-        values = [d["value"] for d in app_trend] or [0.0]
-
-        dept_dist = [
-            DataDistribution(label="Engineering", count=15, percentage=40.0),
-            DataDistribution(label="Sales", count=8, percentage=21.0),
-            DataDistribution(label="Marketing", count=6, percentage=16.0),
-            DataDistribution(label="HR", count=4, percentage=10.0),
-            DataDistribution(label="Operations", count=4, percentage=10.0),
+        doc_breakdown = [
+            StatusBreakdown(status=d["status"], count=d["count"], percentage=d["percentage"])
+            for d in data["document_verification_progress"]
         ]
 
-        gender_dist = [
-            DataDistribution(label="Male", count=20, percentage=50.0),
-            DataDistribution(label="Female", count=16, percentage=40.0),
-            DataDistribution(label="Non-binary", count=4, percentage=10.0),
+        doc_status_dist = [
+            DataDistribution(label=d["status"], count=d["count"], percentage=d["percentage"])
+            for d in data["document_verification_progress"]
         ]
 
-        recruiter_perf = [
-            ChartDataPoint(label="Recruiter A", value=85.0),
-            ChartDataPoint(label="Recruiter B", value=72.0),
-            ChartDataPoint(label="Recruiter C", value=68.0),
-        ]
+        headcount_trend = ChartData(
+            labels=["Current Quarter"],
+            datasets=[
+                ChartDataset(
+                    label="Headcount",
+                    data=[float(data["total_headcount"])],
+                    color="#8B5CF6",
+                )
+            ],
+        )
+
+        hr_interview_outcomes = ChartData(
+            labels=["Completed", "Scheduled"],
+            datasets=[
+                ChartDataset(
+                    label="Interviews",
+                    data=[float(data["hr_interviews_completed"]), float(data["hr_interviews_scheduled"])],
+                    color="#2563EB",
+                )
+            ],
+        )
+
+        offer_acceptance_trend = ChartData(
+            labels=["Generated", "Accepted", "Pending"],
+            datasets=[
+                ChartDataset(
+                    label="Offers",
+                    data=[
+                        float(data["offers_generated"]),
+                        float(data["offers_accepted"]),
+                        float(data["offers_pending"]),
+                    ],
+                    color="#10B981",
+                )
+            ],
+        )
+
+        onboarding_chart = ChartData(
+            labels=["Completed", "In Progress"],
+            datasets=[
+                ChartDataset(
+                    label="Tasks",
+                    data=[
+                        float(data["onboarding_completion_rate"]),
+                        max(0.0, 100.0 - float(data["onboarding_completion_rate"])),
+                    ],
+                    color="#F59E0B",
+                )
+            ],
+        )
 
         return HRAnalyticsResponse(
-            total_headcount=total_headcount,
-            open_positions=open_positions,
-            avg_time_to_hire=12.0,
-            acceptance_rate=round(hire_rate * 100, 1),
-            diversity_index=0.75,
-            turnover_rate=8.5,
-            headcount_trend=ChartData(
-                labels=labels,
-                datasets=[ChartDataset(label="Headcount", data=values, color="#8B5CF6")],
-            ),
-            department_distribution=dept_dist,
-            gender_distribution=gender_dist,
+            total_headcount=data["total_headcount"],
+            open_positions=data["open_positions"],
+            avg_time_to_hire=data["avg_time_to_hire"],
+            acceptance_rate=data["acceptance_rate"],
+            diversity_index=data["diversity_index"],
+            turnover_rate=data["turnover_rate"],
+            headcount_trend=headcount_trend,
+            department_distribution=department_distribution,
+            gender_distribution=gender_distribution,
             hiring_funnel=hiring_funnel,
-            recruiter_performance=recruiter_perf,
+            recruiter_performance=[
+                ChartDataPoint(label="Completed Interviews", value=float(data["hr_interviews_completed"])),
+                ChartDataPoint(label="Accepted Offers", value=float(data["offers_accepted"])),
+            ],
+            candidates_awaiting_hr_interview=data["candidates_awaiting_hr_interview"],
+            hr_interviews_scheduled=data["hr_interviews_scheduled"],
+            hr_interviews_completed=data["hr_interviews_completed"],
+            candidates_hired=data["candidates_hired"],
+            candidates_rejected=data["candidates_rejected"],
+            offers_generated=data["offers_generated"],
+            offers_accepted=data["offers_accepted"],
+            offers_pending=data["offers_pending"],
+            document_verification_progress=doc_breakdown,
+            pending_mandatory_documents=data["pending_mandatory_documents"],
+            employees_created=data["employees_created"],
+            onboarding_completion_rate=data["onboarding_completion_rate"],
+            avg_hr_turnaround_days=data["avg_hr_turnaround_days"],
+            hr_interview_outcomes_chart=hr_interview_outcomes,
+            hiring_decision_distribution_chart=hiring_funnel,
+            offer_acceptance_trends_chart=offer_acceptance_trend,
+            document_status_chart=doc_status_dist,
+            onboarding_progress_chart=onboarding_chart,
+        )
+
+    async def get_hr_insights(self, org_id: uuid.UUID | None = None) -> HRInsightsResponse:
+        data = await self.repo.get_hr_insights_data(org_id=org_id)
+
+        return HRInsightsResponse(
+            hr_interview_conversion_rate=data["hr_interview_conversion_rate"],
+            reasons_for_hiring_delays=data["reasons_for_hiring_delays"],
+            document_verification_bottlenecks=data["document_verification_bottlenecks"],
+            offer_acceptance_trends=data["offer_acceptance_trends"],
+            onboarding_completion_gaps=data["onboarding_completion_gaps"],
+            avg_time_interview_to_decision_days=data["avg_time_interview_to_decision_days"],
+            recruitment_to_hr_conversion_rate=data["recruitment_to_hr_conversion_rate"],
+            suggested_actions=data["suggested_actions"],
         )

@@ -116,6 +116,10 @@ class CodeSandbox:
 
     def __init__(self) -> None:
         self.driver = getattr(settings, "assessment_sandbox", "local")
+        is_prod = getattr(settings, "environment", "development").lower() in ("production", "prod")
+        if is_prod and self.driver == "local":
+            # Production requires secure isolated sandbox
+            self.driver = "docker"
 
     # ── public API ───────────────────────────────────────────────
 
@@ -201,6 +205,13 @@ class CodeSandbox:
     # ── drivers ──────────────────────────────────────────────────
 
     def _local_run(self, workdir: str, timeout: int):
+        is_prod = getattr(settings, "environment", "development").lower() in ("production", "prod")
+        if is_prod:
+            class _LocalBlockedStub:
+                stdout = ""
+                stderr = "Security policy violation: Direct local execution of untrusted code is forbidden in production."
+            return _LocalBlockedStub(), False
+
         env = {"PATH": os.environ.get("PATH", ""), "PYTHONIOENCODING": "utf-8"}
         kwargs: dict = {
             "cwd": workdir,
@@ -233,21 +244,43 @@ class CodeSandbox:
 
     def _docker_run(self, workdir: str, timeout: int):
         docker = shutil.which("docker")
+        is_prod = getattr(settings, "environment", "development").lower() in ("production", "prod")
+
         if not docker:
-            return self._local_run(workdir, timeout) + ("local",)
+            if is_prod or self.driver == "docker":
+                class _DockerUnavailableStub:
+                    stdout = ""
+                    stderr = (
+                        "Security policy violation: Docker sandbox runtime is required for candidate "
+                        "code execution, but Docker is unavailable. Unsafe local code execution is rejected."
+                    )
+                return _DockerUnavailableStub(), False, "docker_unavailable"
+            # Fallback only permitted in explicit non-production local development
+            return self._local_run(workdir, timeout) + ("local_dev_only",)
+
         image = getattr(settings, "assessment_docker_image", "python:3.11-slim")
         cmd = [
             docker, "run", "--rm", "--network", "none",
             "--memory", "256m", "--cpus", "0.5", "--pids-limit", "64",
             "--security-opt", "no-new-privileges",
             "-v", f"{workdir}:/sandbox", "-w", "/sandbox",
-            image, sys.executable, "-I", "harness.py",
+            image, "python3", "-I", "harness.py",
         ]
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 15)
             return proc, False, "docker"
-        except (subprocess.TimeoutExpired, OSError):
-            return self._local_run(workdir, timeout) + ("local",)
+        except subprocess.TimeoutExpired:
+            class _DockerTimeoutStub:
+                stdout = ""
+                stderr = "Execution timed out inside secure Docker sandbox."
+            return _DockerTimeoutStub(), True, "docker"
+        except OSError as exc:
+            if is_prod or self.driver == "docker":
+                class _DockerErrorStub:
+                    stdout = ""
+                    stderr = f"Docker execution error: {exc}"
+                return _DockerErrorStub(), False, "docker_error"
+            return self._local_run(workdir, timeout) + ("local_dev_only",)
 
     # ── parsing ──────────────────────────────────────────────────
 

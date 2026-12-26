@@ -634,9 +634,10 @@ class EducationMapper:
 class CertificationMapper:
     """Maps legacy ``CertificationExtractor`` output, adds normalized dates."""
 
-    @staticmethod
-    def extract(section_text: str) -> list[CertificationEntry]:
-        legacy = CertificationExtractor.extract(section_text)
+    @classmethod
+    def extract(cls, section_text: str, fallback_text: str = "") -> list[CertificationEntry]:
+        source = section_text if section_text and section_text.strip() else fallback_text
+        legacy = CertificationExtractor.extract(source)
         entries: list[CertificationEntry] = []
         seen: set[str] = set()
         for item in legacy:
@@ -651,19 +652,27 @@ class CertificationMapper:
                     issuer=item.get("issuer"),
                     date=dv.original if dv else None,
                     date_iso=dv.iso if dv else None,
-                    source_section="certifications",
+                    source_section="certifications" if (section_text and section_text.strip()) else "inferred",
                 )
             )
         return entries
 
 
 class LanguageMapper:
-    @staticmethod
-    def extract(section_text: str) -> list[LanguageEntry]:
-        return [
-            LanguageEntry(language=item["language"], proficiency=item.get("proficiency"))
-            for item in LanguageExtractor.extract(section_text)
-        ]
+    @classmethod
+    def extract(cls, section_text: str, fallback_text: str = "") -> list[LanguageEntry]:
+        source = section_text if section_text and section_text.strip() else fallback_text
+        entries: list[LanguageEntry] = []
+        seen: set[str] = set()
+        for item in LanguageExtractor.extract(source):
+            lang_name = str(item.get("language") or "").strip()
+            if not lang_name or lang_name.lower() in seen:
+                continue
+            seen.add(lang_name.lower())
+            entries.append(
+                LanguageEntry(language=lang_name, proficiency=item.get("proficiency"))
+            )
+        return entries
 
 
 class SummaryExtractor:

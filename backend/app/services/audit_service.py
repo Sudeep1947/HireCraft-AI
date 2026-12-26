@@ -9,6 +9,34 @@ from app.repositories.audit_log import AuditLogRepository
 
 logger = get_logger(__name__)
 
+_SENSITIVE_KEY_TOKENS = (
+    "password",
+    "secret",
+    "token",
+    "api_key",
+    "apikey",
+    "authorization",
+    "cookie",
+    "credential",
+    "private_key",
+)
+
+
+def _redact_sensitive(value: Any) -> Any:
+    """Recursively redact sensitive keys so secrets never land in audit logs."""
+    if isinstance(value, dict):
+        return {
+            k: (
+                "[REDACTED]"
+                if any(tok in str(k).lower() for tok in _SENSITIVE_KEY_TOKENS)
+                else _redact_sensitive(v)
+            )
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_sensitive(item) for item in value]
+    return value
+
 
 class AuditService:
     def __init__(self, session: AsyncSession) -> None:
@@ -29,6 +57,7 @@ class AuditService:
         success: bool = True,
     ) -> None:
         event_str = event_type.value if isinstance(event_type, AuditEventType) else event_type
+        safe_details = _redact_sensitive(details) if details is not None else None
         await self._repo.log_event(
             event_type=event_str,
             action=action,
@@ -36,7 +65,7 @@ class AuditService:
             organization_id=organization_id,
             resource_type=resource_type,
             resource_id=resource_id,
-            details=details,
+            details=safe_details,
             ip_address=ip_address,
             user_agent=user_agent,
             success=success,

@@ -240,7 +240,12 @@ class TextExtractor:
             raise ImportError("python-docx is required for DOCX extraction")
 
         result = ExtractionResult(text="", method="docx")
-        doc = Document(str(path))
+        try:
+            doc = Document(str(path))
+        except Exception as exc:
+            logger.warning("DOCX extraction failed for %s: %s", path, exc)
+            result.warnings.append(f"DOCX extraction failed: {exc}")
+            return result
 
         parts: list[str] = []
         tables: list[dict[str, Any]] = []

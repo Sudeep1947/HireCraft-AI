@@ -47,12 +47,19 @@ def compute_result(
     time_taken_total = 0.0
     time_expected_total = 0.0
 
+    # Deduplicate answers by question_id (keep the latest entry) so duplicate
+    # submissions cannot double-count earned or possible points.
+    deduped_answers: dict[str, dict] = {}
     for a in answers:
-        q = q_by_id.get(str(a.get("question_id")))
-        if not q:
-            continue
-        frac = float(a.get("score_fraction") or 0.0)
-        points = float(q.get("points", 1.0))
+        qid = str(a.get("question_id"))
+        if qid in q_by_id:
+            deduped_answers[qid] = a
+
+    for qid, a in deduped_answers.items():
+        q = q_by_id[qid]
+        raw_frac = float(a.get("score_fraction") or 0.0)
+        frac = max(0.0, min(1.0, raw_frac))
+        points = max(0.0, float(q.get("points", 1.0)))
         is_correct = a.get("is_correct")
         taken = a.get("time_taken_seconds")
 
@@ -91,6 +98,20 @@ def compute_result(
             objective_count += 1
             if is_correct:
                 correct_count += 1
+
+    # Account for unanswered questions in total_possible so answering 1 easy
+    # question out of many never inflates the overall score to 100%.
+    for qid, q in q_by_id.items():
+        if qid not in deduped_answers:
+            points = max(0.0, float(q.get("points", 1.0)))
+            total_possible += points
+            sec = q.get("section") or SECTION_LABELS.get(q["question_type"], q["question_type"])
+            s = sections.setdefault(sec, {
+                "section": sec,
+                "question_type": q["question_type"],
+                "earned": 0.0, "possible": 0.0, "correct": 0, "answered": 0,
+            })
+            s["possible"] += points
 
     for sec_data in sections.values():
         sec_data["percentage"] = round(

@@ -3,13 +3,15 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_role
+from app.core.exceptions import NotFoundError
 from app.db.session import get_db
 from app.domain.candidate_schemas import NotificationResponse
 from app.domain.models import User
 from app.domain.schemas import MessageResponse
 from app.repositories.candidate.notification import NotificationRepository
 from app.services.candidate.notification import NotificationService
+from app.services.notifications.deadline_notification_service import DeadlineNotificationService
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
@@ -43,7 +45,7 @@ async def mark_read(
 ):
     try:
         return await service.mark_read(current_user.id, notification_id)
-    except Exception:
+    except NotFoundError:
         raise HTTPException(status_code=404, detail="Notification not found")
 
 
@@ -56,6 +58,17 @@ async def mark_all_read(
     return MessageResponse(message="All notifications marked as read")
 
 
+@router.post("/check-deadlines")
+async def check_deadlines(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("admin", "super_admin", "organization_admin", "hr", "hr_manager")),
+):
+    """Trigger idempotent deadline notification scan across all recruitment stages."""
+    svc = DeadlineNotificationService(db)
+    counts = await svc.scan_and_notify()
+    return {"status": "ok", "notifications_created": counts}
+
+
 @router.delete("/{notification_id}", response_model=MessageResponse)
 async def delete_notification(
     notification_id: uuid.UUID,
@@ -65,5 +78,5 @@ async def delete_notification(
     try:
         await service.delete_notification(current_user.id, notification_id)
         return MessageResponse(message="Notification deleted")
-    except Exception:
+    except NotFoundError:
         raise HTTPException(status_code=404, detail="Notification not found")

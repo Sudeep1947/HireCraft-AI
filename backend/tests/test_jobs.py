@@ -60,11 +60,15 @@ async def _setup_candidate(client, session, email_suffix):
 
 
 async def _create_published_job(client, headers, title):
+    from datetime import timedelta
+    from app.core.datetime_utils import today_ist
+    deadline = (today_ist() + timedelta(days=14)).isoformat()
     resp = await client.post(
         "/api/v1/recruiter/jobs",
-        json={"title": title, "company": "Test Co", "employment_type": "full_time", "location": "NYC", "description": "A job", "required_skills": ["Python"], "status": "published"},
+        json={"title": title, "company": "Test Co", "employment_type": "full_time", "location": "NYC", "description": "A job", "required_skills": ["Python"], "status": "published", "application_deadline": deadline},
         headers=headers,
     )
+    assert resp.status_code == 201, resp.text
     return resp.json()["id"]
 
 
@@ -116,7 +120,10 @@ async def test_recruiter_job_crud(client: AsyncClient, session) -> None:
     assert get_resp.status_code == 200
     assert get_resp.json()["title"] == "Backend Engineer"
 
-    update_resp = await client.put(f"/api/v1/recruiter/jobs/{job_id}", json={"title": "Senior Backend Engineer", "salary_min": 100000}, headers=headers)
+    from datetime import timedelta
+    from app.core.datetime_utils import today_ist
+    future_deadline = (today_ist() + timedelta(days=10)).isoformat()
+    update_resp = await client.put(f"/api/v1/recruiter/jobs/{job_id}", json={"title": "Senior Backend Engineer", "salary_min": 100000, "application_deadline": future_deadline}, headers=headers)
     assert update_resp.status_code == 200
     assert update_resp.json()["title"] == "Senior Backend Engineer"
 
@@ -278,10 +285,17 @@ async def test_withdraw_finalized_application(client: AsyncClient, session) -> N
     apply_resp = await client.post("/api/v1/candidate/jobs/apply", json={"job_id": job_id}, headers=cand_headers)
     app_id = apply_resp.json()["id"]
 
-    await client.patch(f"/api/v1/recruiter/jobs/applications/{app_id}/status", json={"status": "hired"}, headers=hr_headers)
+    # Advance to HIRED through the legal lifecycle funnel.
+    for status in ("shortlisted", "interview_scheduled", "offered", "hired"):
+        status_resp = await client.patch(
+            f"/api/v1/recruiter/jobs/applications/{app_id}/status",
+            json={"status": status},
+            headers=hr_headers,
+        )
+        assert status_resp.status_code == 200, status_resp.text
 
     withdraw_resp = await client.post(f"/api/v1/candidate/jobs/applications/{app_id}/withdraw", headers=cand_headers)
-    assert withdraw_resp.status_code == 400
+    assert withdraw_resp.status_code == 409
 
 
 @pytest.mark.asyncio

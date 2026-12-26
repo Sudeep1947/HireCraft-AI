@@ -218,6 +218,7 @@ class TimeToReadyEngine:
                 job_id=jid, job_title=match.get("title", ""),
                 missing_skills_count=len(missing),
                 estimated_weeks=round(self._calculate_parallel_weeks(plan), 1),
+                estimated_hours=round(sum(s.hours for s in plan), 1),
                 estimated_cost=round(sum(s.cost for s in plan), 2), currency="INR",
                 free_only_weeks=round(self._calculate_parallel_weeks(free_plan), 1),
                 free_only_cost=round(sum(s.cost for s in free_plan), 2),

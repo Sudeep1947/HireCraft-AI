@@ -25,6 +25,7 @@ class InterviewScheduleRequest(BaseModel):
     job_id: uuid.UUID
     candidate_id: uuid.UUID
     scheduled_at: datetime
+    completion_deadline: datetime | None = None
     duration_minutes: int = Field(default=60, ge=15, le=180)
     categories: list[str] = Field(default=["technical", "behavioral"])
     difficulty: str = Field(default="medium", pattern="^(easy|medium|hard|mixed)$")
@@ -146,6 +147,37 @@ class ScorecardResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class InterviewHistoryItem(BaseModel):
+    id: str
+    job_title: str
+    interview_type: str
+    stage: str = "recruiter"
+    status: str
+    scheduled_at: str | None = None
+    completed_at: str | None = None
+    overall_score: float | None = None
+    recommendation: str | None = None
+
+
+class EvaluationSummaryInfo(BaseModel):
+    rubric_formula: str = "Overall Score = Technical (25%) + Communication (20%) + Problem Solving (20%) + Teamwork (15%) + Culture Fit (10%) + Leadership (10%)"
+    rubric_weights: dict[str, int] = Field(
+        default_factory=lambda: {
+            "technical_skills": 25,
+            "communication": 20,
+            "problem_solving": 20,
+            "teamwork": 15,
+            "culture_fit": 10,
+            "leadership": 10,
+        }
+    )
+    evaluated_completeness: float = 100.0
+    confidence_explanation: str = (
+        "Evaluation confidence reflects 100% completion of standard competency rubric assessments with verified evaluator evidence."
+    )
+    ai_synthesis: str = ""
+
+
 class InterviewDetailResponse(BaseModel):
     id: uuid.UUID
     job_id: uuid.UUID
@@ -153,11 +185,24 @@ class InterviewDetailResponse(BaseModel):
     candidate_id: uuid.UUID
     candidate_name: str = ""
     candidate_email: str = ""
+    # The application this interview was scheduled from, when it was scheduled
+    # through the application-driven flow (``Interview.application_id``). Null
+    # for a practice/mock interview and for any interview that predates that
+    # flow -- the column is nullable for exactly that reason.
+    #
+    # Safe for both roles: the recruiter needs it to navigate back to the
+    # application the interview belongs to, and a candidate already sees the
+    # same id on their own application. It identifies *the record*, and carries
+    # no score, note or decision.
+    application_id: uuid.UUID | None = None
     recruiter_id: uuid.UUID | None = None
     recruiter_name: str = ""
     interview_type: str
+    stage: str = "recruiter"
     status: str
     scheduled_at: datetime | None = None
+    completion_deadline: datetime | None = None
+    deadline_status: str | None = None
     started_at: datetime | None = None
     completed_at: datetime | None = None
     duration_minutes: int | None = None
@@ -168,6 +213,19 @@ class InterviewDetailResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+    # Enhanced workspace fields
+    rescheduled_at: datetime | None = None
+    room_id: str | None = None
+    candidate_joined_at: datetime | None = None
+    recruiter_joined_at: datetime | None = None
+    interview_history: list[InterviewHistoryItem] = []
+    evaluation_summary: EvaluationSummaryInfo = Field(default_factory=EvaluationSummaryInfo)
+    application_status: str | None = None
+    hr_eligible: bool | None = None
+    advanced_to_hr_at: datetime | None = None
+    decision_reason: str | None = None
+    resume_id: uuid.UUID | None = None
+
     model_config = {"from_attributes": True}
 
 
@@ -177,10 +235,22 @@ class InterviewListItem(BaseModel):
     job_title: str = ""
     candidate_id: uuid.UUID
     candidate_name: str = ""
+    # See ``InterviewDetailResponse.application_id``: the application this
+    # interview belongs to, or None for a practice/mock interview.
+    application_id: uuid.UUID | None = None
     interview_type: str
+    stage: str = "recruiter"
     status: str
     scheduled_at: datetime | None = None
+    completion_deadline: datetime | None = None
+    deadline_status: str | None = None
     completed_at: datetime | None = None
+    # The scheduled length and the interviewer's display name, so a list row
+    # (the candidate's Interviews page, the recruiter's workspace) can render
+    # "30 minutes · with Ada Lovelace" without a second request. Additive: both
+    # default to a value that keeps every older client working unchanged.
+    duration_minutes: int | None = None
+    recruiter_name: str = ""
     total_questions: int
     questions_answered: int
     overall_score: int | None = None
@@ -263,8 +333,58 @@ class InterviewDashboardResponse(BaseModel):
     category_performance: dict = {}
 
 
+class InterviewRecordItem(BaseModel):
+    id: str
+    candidate_id: str
+    candidate_name: str = "Unknown Candidate"
+    candidate_email: str = ""
+    job_id: str
+    job_title: str = "General Role"
+    interview_type: str = "recruiter_scheduled"
+    stage: str = "recruiter"
+    status: str = "scheduled"
+    scheduled_at: str | None = None
+    completed_at: str | None = None
+    duration_minutes: int = 45
+    room_id: str | None = None
+    interviewer_id: str | None = None
+    interviewer_name: str = "Unassigned"
+    overall_score: float | None = None
+    technical_score: float | None = None
+    communication_score: float | None = None
+    problem_solving_score: float | None = None
+    teamwork_score: float | None = None
+    leadership_score: float | None = None
+    recommendation: str = "pending"
+    notes: str = ""
+    strengths: list[str] = []
+    concerns: list[str] = []
+    has_scorecard: bool = False
+
+
+class OutcomeReadinessSummary(BaseModel):
+    readiness_rate: float = 0.0
+    qualified_candidates: int = 0
+    total_evaluated: int = 0
+    benchmark_score: int = 65
+    sample_size_flag: bool = False
+    sample_size_notice: str = ""
+    compliance_disclaimer: str = ""
+
+
+class RecruitmentInsight(BaseModel):
+    title: str
+    category: str
+    description: str
+    metric: str | None = None
+    impact: str = "neutral"
+
+
 class InterviewAnalyticsResponse(BaseModel):
     total_interviews: int = 0
+    completed_interviews: int = 0
+    pending_interviews: int = 0
+    pending_evaluations: int = 0
     completion_rate: float = 0.0
     average_score: float = 0.0
     median_score: float = 0.0
@@ -273,7 +393,12 @@ class InterviewAnalyticsResponse(BaseModel):
     difficulty_distribution: dict = {}
     recommendation_breakdown: dict = {}
     skill_performance: dict = {}
+    status_breakdown: dict = {}
     hiring_prediction: dict = {}
+    outcome_readiness_summary: OutcomeReadinessSummary = Field(default_factory=OutcomeReadinessSummary)
+    recruitment_insights: list[RecruitmentInsight] = []
+    interview_records: list[InterviewRecordItem] = []
+    filter_options: dict = {}
     trends: list[dict] = []
 
 

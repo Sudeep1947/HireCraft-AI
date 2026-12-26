@@ -128,6 +128,9 @@ class ResumeProfile(BaseModel):
     summary: str | None = None
     personal_info: dict[str, Any] | None = None
     skills: list[NormalizedSkill] = Field(default_factory=list)
+    technical_skills: list[NormalizedSkill] = Field(default_factory=list)
+    soft_skills: list[NormalizedSkill] = Field(default_factory=list)
+    transferable_skills: dict[str, list[str]] = Field(default_factory=dict)
     experience: list[ExperienceEntry] = Field(default_factory=list)
     education: list[EducationEntry] = Field(default_factory=list)
     projects: list[ProjectEntry] = Field(default_factory=list)

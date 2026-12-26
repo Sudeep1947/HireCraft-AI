@@ -2,16 +2,1328 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  margin: 0;
-  font-family:
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    Roboto,
-    "Helvetica Neue",
-    Arial,
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+/* ==========================================================================
+   Skill2Job Design System — "Futuristic AI Premium + Clean SaaS + Glass"
+   Single source of truth for the redesigned frontend.
+   ========================================================================== */
+
+:root {
+  --s2-brand-gradient: linear-gradient(135deg, #2563eb 0%, #3b82f6 50%, #4f46e5 100%);
+  --s2-brand-gradient-soft: linear-gradient(
+    135deg,
+    rgba(37, 99, 235, 0.12) 0%,
+    rgba(59, 130, 246, 0.14) 50%,
+    rgba(79, 70, 229, 0.12) 100%
+  );
+  --s2-glass-bg: rgba(255, 255, 255, 0.85);
+  --s2-glass-border: rgba(241, 245, 249, 0.8);
+
+  /* Light mode design tokens */
+  --app-bg: #f8fafc;
+  --surface-card: #ffffff;
+  --surface-subtle: #f1f5f9;
+  --border-card: #f1f5f9;
+  --border-subtle: #e2e8f0;
+  --text-main: #0f172a;
+  --text-muted: #64748b;
+  --text-subtle: #94a3b8;
+  --header-bg: #ffffff;
+  --header-border: #f1f5f9;
+  --input-bg: #ffffff;
+  --input-border: #cbd5e1;
+  --input-text: #0f172a;
 }
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family:
+      -apple-system,
+      BlinkMacSystemFont,
+      "Segoe UI",
+      Roboto,
+      "Helvetica Neue",
+      Arial,
+      sans-serif;
+    color: #111827;
+    background-color: #f9fafb;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: theme("fontFamily.display");
+    letter-spacing: -0.015em;
+    color: theme("colors.gray.900");
+  }
+
+  ::selection {
+    background: rgba(85, 87, 230, 0.22);
+    color: theme("colors.gray.900");
+  }
+
+  /* Premium form controls: applied wherever pages do not override them. */
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: theme("colors.gray.400");
+  }
+
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: none;
+  }
+
+  /* Consistent, brand-tinted focus rings across all interactive elements. */
+  a:focus-visible,
+  button:focus-visible,
+  [role="button"]:focus-visible,
+  [role="tab"]:focus-visible,
+  [role="link"]:focus-visible {
+    outline: 2px solid rgba(85, 87, 230, 0.65);
+    outline-offset: 2px;
+    border-radius: theme("borderRadius.md");
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #cbd1e2;
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #9aa4c0;
+    background-clip: content-box;
+    border: 2px solid transparent;
+  }
+
+  /* Tables: shared typographic baseline; page wrappers add the surface. */
+  table {
+    border-collapse: separate;
+    border-spacing: 0;
+    width: 100%;
+  }
+
+  th {
+    font-family: theme("fontFamily.sans");
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /* ── Surfaces ─────────────────────────────────────────────────────────── */
+
+  /* Standard solid surface */
+  .glass {
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05);
+  }
+
+  /* Standard content card. Usage: className="card p-6" */
+  .card {
+    background: #ffffff;
+    border: 1px solid #f1f5f9;
+    border-radius: theme("borderRadius.2xl");
+    box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.04);
+    transition:
+      box-shadow 0.2s ease,
+      border-color 0.2s ease;
+  }
+
+  .card-hover:hover {
+    box-shadow: 0 2px 4px rgba(31, 32, 76, 0.05), 0 20px 40px -16px rgba(31, 32, 76, 0.18);
+    border-color: rgba(169, 180, 255, 0.65);
+    transform: translateY(-2px);
+  }
+
+  /* Solid variant for dense surfaces (tables, modals, dropdowns). */
+  .card-solid {
+    background: #ffffff;
+    border: 1px solid theme("colors.gray.200");
+    border-radius: theme("borderRadius.xl");
+    box-shadow: 0 1px 2px rgba(31, 32, 76, 0.04), 0 8px 24px -12px rgba(31, 32, 76, 0.1);
+  }
+
+  /* Soft brand-tinted panel (hero blocks, highlights, callouts). */
+  .panel-brand {
+    background-image: var(--s2-brand-gradient-soft);
+    background-color: rgba(255, 255, 255, 0.7);
+    border: 1px solid rgba(169, 180, 255, 0.5);
+    border-radius: theme("borderRadius.xl");
+  }
+
+  .panel-dark {
+    background-image: theme("backgroundImage.brand-gradient-strong");
+    color: #fff;
+    border-radius: theme("borderRadius.xl");
+    box-shadow: 0 24px 48px -20px rgba(49, 46, 129, 0.55);
+  }
+
+  /* ── Page structure ───────────────────────────────────────────────────── */
+
+  .page-header {
+    @apply flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between;
+  }
+
+  .page-title {
+    @apply font-display text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl;
+  }
+
+  .page-subtitle {
+    @apply mt-1.5 text-sm text-gray-500;
+  }
+
+  .section-title {
+    @apply font-display text-lg font-semibold tracking-tight text-gray-900;
+  }
+
+  .section-label {
+    @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-gray-400;
+  }
+
+  .text-gradient {
+    background-image: var(--s2-brand-gradient);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* ── Buttons ──────────────────────────────────────────────────────────── */
+  /* Each variant is self-contained (size modifiers stack on top). */
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm
+      font-semibold text-white transition-all duration-200 ease-smooth shadow-glow-sm
+      focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/60 focus-visible:ring-offset-2
+      focus-visible:ring-offset-gray-50 disabled:cursor-not-allowed disabled:opacity-50
+      active:scale-[0.98];
+    background-image: var(--s2-brand-gradient);
+    background-size: 160% 160%;
+    background-position: 0% 50%;
+  }
+  .btn-primary:hover {
+    background-position: 100% 50%;
+    box-shadow: 0 0 0 1px rgba(85, 87, 230, 0.2), 0 8px 32px -8px rgba(85, 87, 230, 0.55);
+    filter: brightness(1.06);
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-gray-200
+      bg-white px-4 py-2 text-sm font-semibold text-gray-700 shadow-xs transition-all
+      duration-200 ease-smooth hover:border-primary-300 hover:text-primary-700 hover:shadow-md
+      focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/60 focus-visible:ring-offset-2
+      focus-visible:ring-offset-gray-50 disabled:cursor-not-allowed disabled:opacity-50
+      active:scale-[0.98];
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-transparent px-4 py-2
+      text-sm font-semibold text-gray-600 transition-all duration-200 ease-smooth
+      hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus-visible:ring-2
+      focus-visible:ring-primary-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-50
+      disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.98];
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2
+      text-sm font-semibold text-white shadow-md transition-all duration-200 ease-smooth
+      hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500/60
+      focus-visible:ring-offset-2 focus-visible:ring-offset-gray-50 disabled:cursor-not-allowed
+      disabled:opacity-50 active:scale-[0.98];
+  }
+
+  .btn-sm {
+    @apply px-3 py-1.5 text-xs;
+  }
+  .btn-md {
+    @apply px-4 py-2 text-sm;
+  }
+  .btn-lg {
+    @apply px-6 py-3 text-sm;
+  }
+
+  /* ── Forms ────────────────────────────────────────────────────────────── */
+
+  .field-label {
+    @apply mb-1.5 block text-sm font-medium text-gray-700;
+  }
+
+  .field {
+    @apply block w-full rounded-lg border bg-white/90 px-3.5 py-2.5 text-sm text-gray-900 shadow-xs
+      transition-all duration-200 placeholder:text-gray-400
+      focus:border-primary-400 focus:shadow-glow-sm focus:outline-none;
+  }
+
+  .field-error {
+    @apply border-red-300 bg-red-50/60 focus:border-red-400 focus:ring-2 focus:ring-red-500/30;
+  }
+
+  .field-hint {
+    @apply mt-1.5 text-xs text-gray-500;
+  }
+
+  /* ── Badges & chips ───────────────────────────────────────────────────── */
+
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold
+      ring-1 ring-inset transition-colors;
+  }
+
+  .badge-primary {
+    @apply inline-flex items-center gap-1 rounded-full bg-primary-50 px-2.5 py-0.5 text-[11px]
+      font-semibold text-primary-700 ring-1 ring-inset ring-primary-200/70 transition-colors;
+  }
+  .badge-success {
+    @apply inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px]
+      font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200/70 transition-colors;
+  }
+  .badge-warning {
+    @apply inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px]
+      font-semibold text-amber-700 ring-1 ring-inset ring-amber-200/70 transition-colors;
+  }
+  .badge-danger {
+    @apply inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-[11px]
+      font-semibold text-red-700 ring-1 ring-inset ring-red-200/70 transition-colors;
+  }
+  .badge-info {
+    @apply inline-flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-0.5 text-[11px]
+      font-semibold text-sky-700 ring-1 ring-inset ring-sky-200/70 transition-colors;
+  }
+  .badge-neutral {
+    @apply inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-0.5 text-[11px]
+      font-semibold text-gray-600 ring-1 ring-inset ring-gray-200/80 transition-colors;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white/80 px-3
+      py-1 text-xs font-medium text-gray-600 transition-all hover:border-primary-300 hover:text-primary-700;
+  }
+
+  /* ── Tables ───────────────────────────────────────────────────────────── */
+
+  .table-wrap {
+    @apply card-solid overflow-x-auto;
+  }
+
+  .data-table {
+    @apply min-w-full divide-y divide-gray-200 text-sm;
+  }
+
+  .data-table thead th {
+    @apply bg-gray-50/80 px-4 py-3 text-left text-[11px] font-semibold uppercase
+      tracking-wider text-gray-500 backdrop-blur-sm;
+  }
+
+  .data-table tbody td {
+    @apply px-4 py-3.5 text-gray-700;
+  }
+
+  .data-table tbody tr {
+    @apply border-t border-gray-100 transition-colors hover:bg-primary-50/40;
+  }
+
+  /* ── States: loading / empty / error ──────────────────────────────────── */
+
+  .skeleton {
+    background: linear-gradient(
+      100deg,
+      theme("colors.gray.100") 30%,
+      theme("colors.gray.50") 50%,
+      theme("colors.gray.100") 70%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 1.6s linear infinite;
+    border-radius: theme("borderRadius.md");
+  }
+
+  .empty-state {
+    @apply flex flex-col items-center justify-center rounded-xl border border-dashed
+      border-gray-300/80 bg-white/50 px-6 py-14 text-center;
+  }
+
+  .error-banner {
+    @apply flex items-start gap-2.5 rounded-xl border border-red-200/80 bg-red-50/80 px-4
+      py-3 text-sm font-medium text-red-700 shadow-xs;
+  }
+
+  .success-banner {
+    @apply flex items-start gap-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/80 px-4
+      py-3 text-sm font-medium text-emerald-700 shadow-xs;
+  }
+
+  .info-banner {
+    @apply flex items-start gap-2.5 rounded-xl border border-primary-200/70 bg-primary-50/70 px-4
+      py-3 text-sm font-medium text-primary-800 shadow-xs;
+  }
+
+  /* ── Misc ─────────────────────────────────────────────────────────────── */
+
+  .divider {
+    @apply h-px w-full bg-gradient-to-r from-transparent via-gray-200 to-transparent;
+  }
+
+  .nav-link {
+    @apply rounded-lg px-3 py-2 text-sm font-medium text-gray-600 transition-all
+      hover:bg-gray-100 hover:text-gray-900;
+  }
+
+  .nav-link-active {
+    @apply bg-primary-50/80 text-primary-700 shadow-xs;
+  }
+
+  .kpi-value {
+    @apply font-display text-3xl font-bold tracking-tight text-gray-900;
+  }
+}
+
+/* Keyframes referenced directly by component classes (independent of
+   whether the corresponding animate-* utility is used anywhere). */
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+/* ==========================================================================
+   Executive Hiring Report Standard Print Stylesheet
+   Ensures that browser print actions exclusively format the executive report
+   and hide all website chrome, sidebars, headers, and background elements.
+   ========================================================================== */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm 15mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Hide app shells and background elements when report modal is open */
+  body:has(#executive-report-modal) > * {
+    display: none !important;
+  }
+
+  #executive-report-modal-overlay {
+    position: static !important;
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+
+  #executive-report-modal {
+    position: static !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
+  .print\:hidden,
+  button,
+  .no-print {
+    display: none !important;
+  }
+}
+
+/* ==========================================================================
+   Global Dark Navy Theme Implementation
+   Main background: #071226
+   Sidebar: #0B1730
+   Cards: #0D1B33
+   Inputs: #122441
+   Borders: #203858
+   Primary text: #F8FAFC
+   Secondary text: #A9B9D0
+   Accent: #2563EB
+   ========================================================================== */
+
+html.dark {
+  color-scheme: dark;
+  --app-bg: #071226;
+  --surface-card: #0D1B33;
+  --surface-subtle: #122441;
+  --border-card: #203858;
+  --border-subtle: #203858;
+  --text-main: #F8FAFC;
+  --text-muted: #A9B9D0;
+  --text-subtle: #94a3b8;
+  --header-bg: #0B1730;
+  --header-border: #203858;
+  --input-bg: #122441;
+  --input-border: #203858;
+  --input-text: #F8FAFC;
+}
+
+html.dark body {
+  background-color: #071226 !important;
+  color: #F8FAFC !important;
+}
+
+/* 1. Page Backgrounds & App Shell */
+html.dark #root,
+html.dark main,
+html.dark .bg-\[\#F8FAFC\],
+html.dark .bg-slate-50,
+html.dark .bg-gray-50,
+html.dark .bg-slate-50\/30,
+html.dark .bg-slate-50\/50,
+html.dark .bg-slate-50\/60,
+html.dark .bg-slate-50\/70,
+html.dark .bg-slate-50\/80,
+html.dark .bg-gray-50\/50,
+html.dark .bg-gray-50\/70,
+html.dark .bg-gray-50\/80,
+html.dark .bg-gray-100 {
+  background-color: #071226 !important;
+}
+
+/* 2. Top Navigation & Sidebar */
+html.dark header,
+html.dark .header {
+  background-color: #0B1730 !important;
+  border-color: #203858 !important;
+}
+
+html.dark aside {
+  background-color: #0B1730 !important;
+  border-color: #203858 !important;
+}
+
+/* 3. Welcome Boards & Hero Greeting Banners in Dark Mode */
+html.dark .bg-\[\#EAF2FF\],
+html.dark .bg-\[\#EAF4FE\],
+html.dark .bg-\[\#EDF4FE\],
+html.dark .welcome-banner {
+  background: linear-gradient(135deg, #1746c9 0%, #1a44b8 50%, #0f2468 100%) !important;
+  border-color: rgba(37, 79, 201, 0.45) !important;
+  color: #FFFFFF !important;
+}
+
+html.dark .bg-\[\#EAF2FF\] h1,
+html.dark .bg-\[\#EAF2FF\] h2,
+html.dark .bg-\[\#EAF2FF\] h3,
+html.dark .bg-\[\#EAF4FE\] h1,
+html.dark .bg-\[\#EDF4FE\] h1,
+html.dark .welcome-banner h1,
+html.dark .welcome-banner h2,
+html.dark .welcome-banner h3,
+html.dark [class*="from-\[\#1746c9\]"] h1,
+html.dark [class*="from-\[\#1746c9\]"] h2,
+html.dark [class*="from-\[\#1746c9\]"] h3,
+html.dark .bg-\[\#EAF2FF\] .text-\[\#0B1A42\],
+html.dark .welcome-banner .text-white {
+  color: #FFFFFF !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+html.dark .bg-\[\#EAF2FF\] p,
+html.dark .bg-\[\#EAF4FE\] p,
+html.dark .bg-\[\#EDF4FE\] p,
+html.dark .welcome-banner p,
+html.dark [class*="from-\[\#1746c9\]"] p,
+html.dark .bg-\[\#EAF2FF\] .text-slate-600,
+html.dark .bg-\[\#EAF2FF\] .text-gray-600,
+html.dark .welcome-banner .text-slate-600,
+html.dark .welcome-banner .text-gray-600 {
+  color: #DBEAFE !important;
+}
+
+html.dark .bg-\[\#EAF2FF\] svg ellipse,
+html.dark .bg-\[\#EAF2FF\] svg circle,
+html.dark .bg-\[\#EAF2FF\] svg rect {
+  opacity: 0.85;
+}
+
+/* 3b. Hero Cards, Gradient Banners & Light Gradients in Dark Mode (only white and 50-tint backgrounds, NOT 400/500/600 progress bars) */
+html.dark [class*="to-white"]:not([class*="from-emerald-"]):not([class*="from-green-"]):not([class*="from-blue-"]):not([class*="from-indigo-"]):not([class*="from-teal-"]),
+html.dark [class*="via-white"]:not([class*="from-emerald-"]):not([class*="from-green-"]):not([class*="from-blue-"]):not([class*="from-indigo-"]):not([class*="from-teal-"]),
+html.dark [class*="from-white"],
+html.dark [class*="bg-gradient"][class*="from-white"],
+html.dark [class*="bg-gradient"][class~="to-blue-50"],
+html.dark [class*="bg-gradient"][class*="to-blue-50/"],
+html.dark [class*="bg-gradient"][class~="to-slate-50"],
+html.dark [class*="bg-gradient"][class*="to-slate-50/"],
+html.dark [class*="bg-gradient"][class~="to-gray-50"],
+html.dark [class*="bg-gradient"][class*="to-gray-50/"],
+html.dark [class*="bg-gradient"][class~="to-indigo-50"],
+html.dark [class*="bg-gradient"][class*="to-indigo-50/"],
+html.dark [class*="bg-gradient"][class~="from-blue-50"],
+html.dark [class*="bg-gradient"][class*="from-blue-50/"],
+html.dark [class*="bg-gradient"][class~="from-indigo-50"],
+html.dark [class*="bg-gradient"][class*="from-indigo-50/"],
+html.dark [class*="bg-gradient"][class~="from-amber-50"],
+html.dark [class*="bg-gradient"][class*="from-amber-50/"],
+html.dark [class*="bg-gradient"][class~="from-teal-50"],
+html.dark [class*="bg-gradient"][class*="from-teal-50/"],
+html.dark [class*="bg-gradient"][class~="from-emerald-50"],
+html.dark [class*="bg-gradient"][class*="from-emerald-50/"],
+html.dark [class*="bg-gradient"][class~="from-purple-50"],
+html.dark [class*="bg-gradient"][class*="from-purple-50/"],
+html.dark [class*="bg-gradient"][class~="from-rose-50"],
+html.dark [class*="bg-gradient"][class*="from-rose-50/"],
+html.dark [class*="bg-gradient"][class~="from-sky-50"],
+html.dark [class*="bg-gradient"][class*="from-sky-50/"] {
+  background-image: none !important;
+  background-color: #0D1B33 !important;
+  border-color: #203858 !important;
+  color: #F8FAFC !important;
+}
+
+/* 4. Cards, Containers, Content Panels, Modals & Dropdowns */
+html.dark .card,
+html.dark .card-solid,
+html.dark .glass,
+html.dark .bg-white,
+html.dark .bg-white\/90,
+html.dark .bg-white\/80,
+html.dark .bg-white\/70,
+html.dark .bg-white\/60,
+html.dark [role="dialog"],
+html.dark .modal,
+html.dark [role="menu"],
+html.dark .dropdown,
+html.dark .dropdown-menu {
+  background-color: #0D1B33 !important;
+  border-color: #203858 !important;
+  color: #F8FAFC !important;
+}
+
+html.dark .panel-brand {
+  background-color: #0D1B33 !important;
+  border-color: #203858 !important;
+}
+
+/* 5. Global Borders & Dividers */
+html.dark .border,
+html.dark .border-t,
+html.dark .border-b,
+html.dark .border-l,
+html.dark .border-r,
+html.dark .border-slate-100,
+html.dark .border-slate-200,
+html.dark .border-slate-300,
+html.dark .border-gray-100,
+html.dark .border-gray-200,
+html.dark .border-gray-300,
+html.dark .border-slate-200\/60,
+html.dark .border-slate-200\/70,
+html.dark .border-slate-200\/80,
+html.dark .border-slate-200\/90,
+html.dark .border-slate-100\/80 {
+  border-color: #203858 !important;
+}
+
+html.dark .divide-y > *,
+html.dark .divide-x > *,
+html.dark .divide-slate-100 > *,
+html.dark .divide-slate-200 > *,
+html.dark .divide-gray-100 > *,
+html.dark .divide-gray-200 > * {
+  border-color: #203858 !important;
+}
+
+/* 6. Form Inputs, Selects, Textareas & Search */
+html.dark input:not([type="checkbox"]):not([type="radio"]),
+html.dark select,
+html.dark textarea,
+html.dark .field {
+  background-color: #122441 !important;
+  border-color: #203858 !important;
+  color: #F8FAFC !important;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #94A3B8 !important;
+}
+
+html.dark select option {
+  background-color: #0D1B33 !important;
+  color: #F8FAFC !important;
+}
+
+/* 7. Typography & Text Hierarchy - Fully Legible in Dark Mode */
+html.dark h1,
+html.dark h2,
+html.dark h3,
+html.dark h4,
+html.dark h5,
+html.dark h6,
+html.dark .page-title,
+html.dark .section-title,
+html.dark .text-slate-900,
+html.dark .dark\:text-slate-900,
+html.dark .text-slate-800,
+html.dark .dark\:text-slate-800,
+html.dark .text-gray-900,
+html.dark .dark\:text-gray-900,
+html.dark .text-gray-800,
+html.dark .dark\:text-gray-800,
+html.dark .text-\[\#0B1A42\],
+html.dark .text-\[\#071226\],
+html.dark .text-\[\#0B2545\],
+html.dark .text-\[\#0F172A\],
+html.dark .text-blue-950,
+html.dark .text-indigo-950,
+html.dark .text-emerald-950,
+html.dark .text-purple-950,
+html.dark .text-amber-950,
+html.dark .text-rose-950,
+html.dark .text-slate-950,
+html.dark .text-gray-950,
+html.dark .text-black,
+html.dark .kpi-value,
+html.dark .text-ink,
+html.dark .dark\:text-ink,
+html.dark span.text-ink,
+html.dark div.text-ink,
+html.dark p.text-ink,
+html.dark strong.text-gray-700,
+html.dark strong.text-slate-700 {
+  color: #F8FAFC !important;
+}
+
+/* Primary body text & prominent labels */
+html.dark .text-slate-700,
+html.dark .dark\:text-slate-700,
+html.dark .text-gray-700,
+html.dark .dark\:text-gray-700,
+html.dark .text-slate-600,
+html.dark .dark\:text-slate-600,
+html.dark .text-gray-600,
+html.dark .dark\:text-gray-600,
+html.dark .field-label,
+html.dark p:not(.page-subtitle):not(.text-slate-500):not(.text-gray-500):not(.text-slate-400):not(.text-gray-400) {
+  color: #E2E8F0 !important;
+}
+
+/* Secondary descriptions, subtitles & hints */
+html.dark .text-slate-500,
+html.dark .dark\:text-slate-500,
+html.dark .text-gray-500,
+html.dark .dark\:text-gray-500,
+html.dark .text-ink-muted,
+html.dark .dark\:text-ink-muted,
+html.dark .page-subtitle,
+html.dark .field-hint {
+  color: #CBD5E1 !important;
+}
+
+/* Tertiary metadata, indicators & section labels */
+html.dark .text-slate-400,
+html.dark .dark\:text-slate-400,
+html.dark .text-gray-400,
+html.dark .dark\:text-gray-400,
+html.dark .text-slate-300,
+html.dark .dark\:text-slate-300,
+html.dark .text-gray-300,
+html.dark .dark\:text-gray-300,
+html.dark .text-ink-subtle,
+html.dark .dark\:text-ink-subtle,
+html.dark .section-label {
+  color: #A9B9D0 !important;
+}
+
+/* SVG icons visibility */
+html.dark svg.text-slate-400,
+html.dark svg.text-slate-500,
+html.dark svg.text-gray-400,
+html.dark svg.text-gray-500 {
+  color: #A9B9D0 !important;
+}
+
+/* 8. Tables & Data Grids */
+html.dark table {
+  background-color: #0D1B33 !important;
+}
+
+html.dark thead th,
+html.dark .data-table thead th {
+  background-color: #0B1730 !important;
+  color: #A9B9D0 !important;
+  border-color: #203858 !important;
+}
+
+html.dark tbody td,
+html.dark .data-table tbody td {
+  color: #F8FAFC !important;
+  border-color: #203858 !important;
+}
+
+html.dark tbody tr:hover,
+html.dark .data-table tbody tr:hover {
+  background-color: rgba(18, 36, 65, 0.7) !important;
+}
+
+/* 9. Tabs & Navigation Pill Controls */
+html.dark [role="tab"],
+html.dark .tab {
+  color: #A9B9D0 !important;
+}
+
+html.dark [role="tab"][aria-selected="true"],
+html.dark [role="tab"].active {
+  color: #F8FAFC !important;
+  border-color: #2563EB !important;
+}
+
+html.dark .hover\:bg-slate-50:hover,
+html.dark .hover\:bg-gray-50:hover,
+html.dark .hover\:bg-slate-100:hover,
+html.dark .hover\:bg-gray-100:hover {
+  background-color: #122441 !important;
+}
+
+/* 10. Progress Bars & Metric Tracks */
+html.dark .bg-slate-100,
+html.dark .bg-slate-200,
+html.dark .bg-gray-200 {
+  background-color: #162744 !important;
+}
+
+/* 11. Buttons & Interactive Controls */
+html.dark .btn-secondary,
+html.dark .border-slate-300.bg-white,
+html.dark .border-gray-300.bg-white,
+html.dark .border-slate-200.bg-white {
+  background-color: #0D1B33 !important;
+  border-color: #203858 !important;
+  color: #F8FAFC !important;
+}
+
+html.dark .btn-secondary:hover,
+html.dark .border-slate-300.bg-white:hover,
+html.dark .border-gray-300.bg-white:hover,
+html.dark .border-slate-200.bg-white:hover {
+  background-color: #122441 !important;
+  border-color: #2563EB !important;
+  color: #F8FAFC !important;
+}
+
+html.dark .btn-ghost {
+  color: #A9B9D0 !important;
+}
+
+html.dark .btn-ghost:hover {
+  background-color: #122441 !important;
+  color: #F8FAFC !important;
+}
+
+/* 12. Subtle Status Badges, Chips & Highlights across ALL Categories */
+html.dark .bg-emerald-50,
+html.dark [class~="bg-emerald-50"],
+html.dark [class*="bg-emerald-50/"],
+html.dark .bg-emerald-100,
+html.dark [class~="bg-emerald-100"],
+html.dark .bg-green-50,
+html.dark [class~="bg-green-50"],
+html.dark [class*="bg-green-50/"],
+html.dark .bg-green-100,
+html.dark [class~="bg-green-100"] {
+  background-color: rgba(6, 78, 59, 0.45) !important;
+  border-color: rgba(16, 185, 129, 0.4) !important;
+  color: #34d399 !important;
+}
+
+html.dark .text-emerald-700,
+html.dark .text-emerald-800,
+html.dark .text-emerald-900,
+html.dark .text-emerald-950,
+html.dark .text-green-700,
+html.dark .text-green-800,
+html.dark .text-green-900,
+html.dark .text-teal-700,
+html.dark .text-teal-800 {
+  color: #34d399 !important;
+}
+
+html.dark .bg-rose-50,
+html.dark [class~="bg-rose-50"],
+html.dark [class*="bg-rose-50/"],
+html.dark .bg-rose-100,
+html.dark [class~="bg-rose-100"],
+html.dark .bg-red-50,
+html.dark [class~="bg-red-50"],
+html.dark [class*="bg-red-50/"],
+html.dark .bg-red-100,
+html.dark [class~="bg-red-100"] {
+  background-color: rgba(136, 19, 55, 0.45) !important;
+  border-color: rgba(244, 63, 94, 0.4) !important;
+  color: #fb7185 !important;
+}
+
+html.dark .text-rose-700,
+html.dark .text-rose-800,
+html.dark .text-rose-900,
+html.dark .text-rose-950,
+html.dark .text-red-700,
+html.dark .text-red-800,
+html.dark .text-red-900 {
+  color: #fb7185 !important;
+}
+
+html.dark .bg-amber-50,
+html.dark [class~="bg-amber-50"],
+html.dark [class*="bg-amber-50/"],
+html.dark .bg-amber-100,
+html.dark [class~="bg-amber-100"],
+html.dark .bg-yellow-50,
+html.dark [class~="bg-yellow-50"],
+html.dark [class*="bg-yellow-50/"],
+html.dark .bg-yellow-100,
+html.dark [class~="bg-yellow-100"],
+html.dark .bg-orange-50,
+html.dark [class~="bg-orange-50"],
+html.dark [class*="bg-orange-50/"],
+html.dark .bg-orange-100,
+html.dark [class~="bg-orange-100"] {
+  background-color: rgba(120, 53, 15, 0.45) !important;
+  border-color: rgba(245, 158, 11, 0.4) !important;
+  color: #fbbf24 !important;
+}
+
+html.dark .text-amber-700,
+html.dark .text-amber-800,
+html.dark .text-amber-900,
+html.dark .text-amber-950,
+html.dark .text-yellow-700,
+html.dark .text-yellow-800,
+html.dark .text-orange-700,
+html.dark .text-orange-800 {
+  color: #fbbf24 !important;
+}
+
+html.dark .bg-blue-50,
+html.dark [class~="bg-blue-50"],
+html.dark [class*="bg-blue-50/"],
+html.dark .bg-blue-100,
+html.dark [class~="bg-blue-100"],
+html.dark .bg-indigo-50,
+html.dark [class~="bg-indigo-50"],
+html.dark [class*="bg-indigo-50/"],
+html.dark .bg-indigo-100,
+html.dark [class~="bg-indigo-100"],
+html.dark .bg-sky-50,
+html.dark [class~="bg-sky-50"],
+html.dark [class*="bg-sky-50/"],
+html.dark .bg-sky-100,
+html.dark .bg-cyan-50,
+html.dark [class~="bg-cyan-50"],
+html.dark [class*="bg-cyan-50/"],
+html.dark .bg-cyan-100,
+html.dark .bg-primary-50,
+html.dark [class~="bg-primary-50"],
+html.dark [class*="bg-primary-50/"],
+html.dark .bg-primary-100 {
+  background-color: rgba(30, 58, 138, 0.45) !important;
+  border-color: rgba(59, 130, 246, 0.4) !important;
+  color: #93c5fd !important;
+}
+
+html.dark .text-indigo-600,
+html.dark .text-indigo-700,
+html.dark .text-indigo-800,
+html.dark .text-indigo-900,
+html.dark .text-indigo-950,
+html.dark .text-blue-600,
+html.dark .text-blue-700,
+html.dark .text-blue-800,
+html.dark .text-blue-900,
+html.dark .text-blue-950,
+html.dark .text-primary-600,
+html.dark .text-primary-700,
+html.dark .text-primary-800,
+html.dark .text-sky-700,
+html.dark .text-sky-800,
+html.dark .text-cyan-700,
+html.dark .text-cyan-800 {
+  color: #93c5fd !important;
+}
+
+html.dark .bg-purple-50,
+html.dark [class~="bg-purple-50"],
+html.dark [class*="bg-purple-50/"],
+html.dark .bg-purple-100,
+html.dark .bg-violet-50,
+html.dark [class~="bg-violet-50"],
+html.dark [class*="bg-violet-50/"],
+html.dark .bg-violet-100 {
+  background-color: rgba(88, 28, 135, 0.45) !important;
+  border-color: rgba(168, 85, 247, 0.4) !important;
+  color: #c084fc !important;
+}
+
+/* Bright Progress Bars & Active Indicators in Dark Mode */
+html.dark .bg-emerald-500,
+html.dark .bg-emerald-400,
+html.dark .bg-green-500,
+html.dark .bg-green-400,
+html.dark [class~="bg-emerald-500"],
+html.dark [class~="bg-emerald-400"],
+html.dark [class~="bg-green-500"],
+html.dark [class~="bg-green-400"] {
+  background-color: #10B981 !important;
+}
+
+html.dark .bg-blue-500,
+html.dark .bg-blue-600,
+html.dark [class~="bg-blue-500"],
+html.dark [class~="bg-blue-600"] {
+  background-color: #3B82F6 !important;
+}
+
+html.dark .bg-indigo-500,
+html.dark .bg-indigo-600,
+html.dark [class~="bg-indigo-500"],
+html.dark [class~="bg-indigo-600"] {
+  background-color: #6366F1 !important;
+}
+
+/* Gradient Progress Bars in Dark Mode */
+html.dark [class*="bg-gradient"][class*="from-emerald-500"],
+html.dark [class*="bg-gradient"][class*="from-emerald-400"],
+html.dark [class*="bg-gradient"][class*="from-green-500"] {
+  background-image: linear-gradient(to right, #10B981, #14B8A6) !important;
+  background-color: #10B981 !important;
+}
+
+html.dark [class*="bg-gradient"][class*="from-blue-500"],
+html.dark [class*="bg-gradient"][class*="from-blue-600"] {
+  background-image: linear-gradient(to right, #3B82F6, #6366F1) !important;
+  background-color: #3B82F6 !important;
+}
+
+/* Progress bar background tracks */
+html.dark .bg-slate-100,
+html.dark .bg-slate-200,
+html.dark .bg-gray-100,
+html.dark .bg-gray-200 {
+  background-color: #1E293B !important;
+}
+
+/* Definition lists, labels and high contrast numbers */
+html.dark dt {
+  color: #CBD5E1 !important;
+}
+
+html.dark dd {
+  color: #F8FAFC !important;
+}
+
+html.dark .section-label {
+  color: #93C5FD !important;
+  font-weight: 700 !important;
+}
+
+html.dark .text-purple-700,
+html.dark .text-purple-800,
+html.dark .text-purple-900,
+html.dark .text-purple-950,
+html.dark .text-violet-700,
+html.dark .text-violet-800 {
+  color: #c084fc !important;
+}
+
+/* 13. Scrollbar in Dark Mode */
+html.dark ::-webkit-scrollbar-track {
+  background: #071226;
+}
+html.dark ::-webkit-scrollbar-thumb {
+  background: #203858;
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: #2c4c77;
+}
+
+/* 14. Badges, Chips & SVG Elements in Dark Mode */
+html.dark .badge-primary {
+  background-color: rgba(37, 99, 235, 0.25) !important;
+  color: #93c5fd !important;
+  box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.4) !important;
+}
+
+html.dark .badge-success {
+  background-color: rgba(16, 185, 129, 0.25) !important;
+  color: #34d399 !important;
+  box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.4) !important;
+}
+
+html.dark .badge-warning {
+  background-color: rgba(245, 158, 11, 0.25) !important;
+  color: #fbbf24 !important;
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.4) !important;
+}
+
+html.dark .badge-danger {
+  background-color: rgba(239, 68, 68, 0.25) !important;
+  color: #f87171 !important;
+  box-shadow: inset 0 0 0 1px rgba(239, 68, 68, 0.4) !important;
+}
+
+html.dark .badge-info {
+  background-color: rgba(14, 165, 233, 0.25) !important;
+  color: #7dd3fc !important;
+  box-shadow: inset 0 0 0 1px rgba(14, 165, 233, 0.4) !important;
+}
+
+html.dark .badge-neutral {
+  background-color: #122441 !important;
+  color: #CBD5E1 !important;
+  box-shadow: inset 0 0 0 1px #203858 !important;
+}
+
+html.dark .chip {
+  background-color: #122441 !important;
+  border-color: #203858 !important;
+  color: #E2E8F0 !important;
+}
+
+html.dark .chip:hover {
+  background-color: #1A345B !important;
+  border-color: #3B82F6 !important;
+  color: #FFFFFF !important;
+}
+
+html.dark circle[stroke="#eef0f7"] {
+  stroke: #162744 !important;
+}
+
+/* 15. Banners & Callouts in Dark Mode — High Contrast & Seamless Navy Theme */
+html.dark .info-banner {
+  background-color: #0E2246 !important;
+  border-color: #204B7D !important;
+  color: #BFDBFE !important;
+}
+
+html.dark .info-banner * {
+  color: #BFDBFE !important;
+}
+
+html.dark .info-banner a {
+  color: #60A5FA !important;
+  text-decoration: underline !important;
+}
+
+html.dark .info-banner a:hover {
+  color: #93C5FD !important;
+}
+
+html.dark .error-banner {
+  background-color: rgba(136, 19, 55, 0.4) !important;
+  border-color: rgba(244, 63, 94, 0.5) !important;
+  color: #FDA4AF !important;
+}
+
+html.dark .error-banner * {
+  color: #FDA4AF !important;
+}
+
+html.dark .success-banner {
+  background-color: rgba(6, 78, 59, 0.4) !important;
+  border-color: rgba(16, 185, 129, 0.5) !important;
+  color: #6EE7B7 !important;
+}
+
+html.dark .success-banner * {
+  color: #6EE7B7 !important;
+}
+
+html.dark .warning-banner {
+  background-color: rgba(120, 53, 15, 0.4) !important;
+  border-color: rgba(245, 158, 11, 0.5) !important;
+  color: #FCD34D !important;
+}
+
+html.dark .warning-banner * {
+  color: #FCD34D !important;
+}
+
+/* 16. Empty State Containers in Dark Mode */
+html.dark .empty-state {
+  background-color: #0D1B33 !important;
+  border-color: #203858 !important;
+  color: #F8FAFC !important;
+}
+
+html.dark .empty-state h3 {
+  color: #F8FAFC !important;
+}
+
+html.dark .empty-state p {
+  color: #94A3B8 !important;
+}
+
+html.dark .empty-state svg {
+  color: #64748B !important;
+}
+
+/* 17. Stat Cards & Grid Sub-boxes in Dark Mode */
+html.dark .rounded-xl.border.border-gray-100.bg-gray-50\/70,
+html.dark .rounded-xl.border.border-gray-100.bg-gray-50\/50,
+html.dark .rounded-xl.border.border-slate-100.bg-slate-50\/70,
+html.dark .rounded-xl.border.border-slate-100.bg-slate-50\/50,
+html.dark .card [class*="bg-gray-50/70"],
+html.dark .card [class*="bg-slate-50/70"],
+html.dark .card [class*="bg-gray-50/50"],
+html.dark .card [class*="bg-slate-50/50"] {
+  background-color: #122441 !important;
+  border-color: #203858 !important;
+}
+
+html.dark .card dt,
+html.dark dl dt {
+  color: #CBD5E1 !important;
+}
+
+html.dark .card dd,
+html.dark dl dd {
+  color: #F8FAFC !important;
+}
+
+/* 18. Custom Light-Tinted Boxes & Modals Dark Navy Normalization */
+html.dark .bg-\[\#F0F7FF\],
+html.dark .bg-\[\#EBF3FC\],
+html.dark .bg-\[\#F0F4FF\],
+html.dark .bg-\[\#E8F0FE\],
+html.dark .bg-\[\#EBF4FE\],
+html.dark .bg-\[\#EDF4FE\] {
+  background-color: #122441 !important;
+  border-color: #203858 !important;
+  color: #F8FAFC !important;
+}
+
+html.dark .bg-\[\#F0F7FF\] *,
+html.dark .bg-\[\#EBF3FC\] * {
+  border-color: #203858 !important;
+}
+
+html.dark .border-\[\#BFDBFE\],
+html.dark .border-blue-100,
+html.dark .border-blue-200 {
+  border-color: #203858 !important;
+}
+
+html.dark .divide-blue-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #203858 !important;
+}
+
+/* Modals & Dialog Outer Frames in Dark Mode */
+html.dark .fixed.inset-0 .bg-slate-100\/90,
+html.dark .fixed.inset-0 .bg-slate-100 {
+  background-color: #071226 !important;
+  border-color: #203858 !important;
+}
+
+html.dark .fixed.inset-0 .bg-white {
+  background-color: #0D1B33 !important;
+  border-color: #203858 !important;
+  color: #F8FAFC !important;
+}
+
+/* Modal form controls */
+html.dark .fixed.inset-0 select,
+html.dark .fixed.inset-0 input:not([type="checkbox"]):not([type="radio"]),
+html.dark .fixed.inset-0 textarea {
+  background-color: #122441 !important;
+  border-color: #203858 !important;
+  color: #F8FAFC !important;
+}
+
+html.dark .fixed.inset-0 select option {
+  background-color: #0D1B33 !important;
+  color: #F8FAFC !important;
+}
+
+/* Modal Stepper Ring in Dark Mode */
+html.dark .ring-white {
+  --tw-ring-color: #0D1B33 !important;
+  box-shadow: 0 0 0 4px #0D1B33 !important;
+}
+
+/* Blue tinted text inside dark cards */
+html.dark .bg-\[\#F0F7FF\] .text-blue-700,
+html.dark .bg-\[\#122441\] .text-blue-700 {
+  color: #38BDF8 !important;
+}
+
+html.dark .bg-\[\#EBF3FC\] .text-\[\#0B2545\],
+html.dark .bg-\[\#122441\] .text-\[\#0B2545\] {
+  color: #38BDF8 !important;
+}
+
+/* Soft badges inside dark mode */
+html.dark .bg-blue-50.text-blue-700 {
+  background-color: rgba(30, 58, 138, 0.4) !important;
+  color: #93C5FD !important;
+  border-color: rgba(59, 130, 246, 0.4) !important;
+}
+
+html.dark .bg-emerald-50.text-emerald-700 {
+  background-color: rgba(6, 78, 59, 0.4) !important;
+  color: #6EE7B7 !important;
+  border-color: rgba(16, 185, 129, 0.4) !important;
+}
+
+html.dark .bg-rose-50.text-rose-700 {
+  background-color: rgba(136, 19, 55, 0.4) !important;
+  color: #FDA4AF !important;
+  border-color: rgba(244, 63, 94, 0.4) !important;
+}
+
+html.dark .bg-amber-50.text-amber-700 {
+  background-color: rgba(120, 53, 15, 0.4) !important;
+  color: #FCD34D !important;
+  border-color: rgba(245, 158, 11, 0.4) !important;
+}
+
+
+
+
+

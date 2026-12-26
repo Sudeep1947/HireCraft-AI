@@ -1,13 +1,13 @@
-"""Candidate Analytics Service — Module 1."""
+"""Candidate Analytics & Insights Service — Real database calculations."""
 
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.analytics_schemas import (
+    CandidateInsightsResponse,
     CandidatePerformanceResponse,
     ChartData,
     ChartDataset,
@@ -22,44 +22,126 @@ class CandidateAnalyticsService:
         self.repo = AnalyticsRepository(session)
 
     async def get_candidate_performance(self, candidate_id: uuid.UUID) -> CandidatePerformanceResponse:
-        total_apps = await self.repo.count_applications(candidate_id)
-        total_interviews = await self.repo.count_interviews()
-        avg_score = await self.repo.avg_interview_score()
-        resume_count = await self.repo.count_resumes_by_user(candidate_id)
+        data = await self.repo.get_candidate_analytics_data(candidate_id)
 
-        status_data = await self.repo.applications_by_status(candidate_id)
-        total = max(sum(s["count"] for s in status_data), 1)
+        # Build StatusBreakdown
+        total_apps = max(data["total_apps"], 1)
         apps_by_status = [
-            StatusBreakdown(status=s["status"], count=s["count"], percentage=round(s["count"] / total * 100, 1))
-            for s in status_data
+            StatusBreakdown(
+                status=st.replace("_", " ").title(),
+                count=cnt,
+                percentage=round(cnt / total_apps * 100, 1),
+            )
+            for st, cnt in data["status_counts"].items()
         ]
 
-        app_trend = await self.repo.applications_trend(30)
-        score_trend_data = [d["value"] for d in app_trend] or [0.0]
-        labels = [d["label"] for d in app_trend] or ["No data"]
-
-        skill_match = min(100.0, avg_score * 1.1) if avg_score else 0.0
-        overall = round((avg_score * 0.4 + skill_match * 0.3 + min(resume_count * 10, 30.0)), 1)
-
+        # Strongest skills from matched counter
+        top_matched = data["matched_counter"].most_common(5)
+        total_skills_count = max(sum(c for _, c in top_matched), 1)
         strongest = [
-            DataDistribution(label="Python", count=12, percentage=85.0),
-            DataDistribution(label="Communication", count=10, percentage=78.0),
-            DataDistribution(label="Problem Solving", count=9, percentage=72.0),
+            DataDistribution(label=name, count=cnt, percentage=round(cnt / total_skills_count * 100, 1))
+            for name, cnt in top_matched
         ]
+
+        # Frequently missing skills
+        top_missing = data["missing_counter"].most_common(5)
+        total_missing_count = max(sum(c for _, c in top_missing), 1)
+        frequently_missing = [
+            DataDistribution(label=name, count=cnt, percentage=round(cnt / total_missing_count * 100, 1))
+            for name, cnt in top_missing
+        ]
+
+        # Score trend chart (application match over time)
+        score_trend = ChartData(
+            labels=data["trend_labels"],
+            datasets=[
+                ChartDataset(
+                    label="Applications Submitted",
+                    data=data["trend_values"],
+                    color="#2563EB",
+                )
+            ],
+        )
+
+        # Assessment performance chart
+        assessment_perf_chart = ChartData(
+            labels=data["ass_perf_labels"],
+            datasets=[
+                ChartDataset(
+                    label="Score (%)",
+                    data=data["ass_perf_scores"],
+                    color="#10B981",
+                )
+            ],
+        )
+
+        # Skill readiness chart
+        readiness_labels = [s.label for s in strongest[:4]] or ["Core Technical", "Problem Solving", "Domain Fit"]
+        readiness_data = [min(100.0, s.percentage * 1.5 + 40.0) for s in strongest[:4]] or ([data["skill_match_pct"]] * 3 if data["skill_match_pct"] > 0 else [0.0, 0.0, 0.0])
+        skill_readiness_chart = ChartData(
+            labels=readiness_labels,
+            datasets=[
+                ChartDataset(
+                    label="Proficiency",
+                    data=readiness_data,
+                    color="#8B5CF6",
+                )
+            ],
+        )
+
+        # Improvement areas (real missing skills or default recommendations)
+        improvement_areas = [f"Develop proficiency in {item.label}" for item in frequently_missing[:3]]
+        if not improvement_areas:
+            improvement_areas = ["Complete more skill assessments", "Optimize resume keywords for target requisitions"]
 
         return CandidatePerformanceResponse(
-            overall_score=overall,
-            skill_match_pct=round(skill_match, 1),
-            interview_avg_score=avg_score,
-            resume_score=min(resume_count * 20.0, 100.0),
-            application_count=total_apps,
-            interview_count=total_interviews,
+            overall_score=data["overall_score"],
+            skill_match_pct=data["skill_match_pct"],
+            interview_avg_score=data["int_avg"],
+            resume_score=data["resume_score"],
+            application_count=data["total_apps"],
+            interview_count=data["ints_completed"] + data["ints_upcoming"],
             strongest_skills=strongest,
-            score_trend=ChartData(
-                labels=labels,
-                datasets=[ChartDataset(label="Score", data=score_trend_data, color="#3B82F6")],
-            ),
+            score_trend=score_trend,
             applications_by_status=apps_by_status,
-            improvement_areas=["System Design", "Leadership Communication"],
-            rank_percentile=min(95.0, overall + 10),
+            improvement_areas=improvement_areas,
+            rank_percentile=data["rank_percentile"],
+            applications_under_review=data["under_review"],
+            applications_shortlisted=data["shortlisted"],
+            interviews_completed=data["ints_completed"],
+            interviews_upcoming=data["ints_upcoming"],
+            assessments_completed=data["ass_completed"],
+            assessments_pending=data["ass_pending"],
+            offers_received=data["offers_received"],
+            offers_accepted=data["offers_accepted"],
+            assessment_avg_score=data["ass_avg"],
+            assessment_completion_rate=data["ass_completion_rate"],
+            assessment_performance_chart=assessment_perf_chart,
+            skill_readiness_chart=skill_readiness_chart,
+            frequently_missing_skills=frequently_missing,
+        )
+
+    async def get_candidate_insights(self, candidate_id: uuid.UUID) -> CandidateInsightsResponse:
+        insights_data = await self.repo.get_candidate_insights_data(candidate_id)
+
+        strongest_skills = [
+            DataDistribution(label=s["label"], count=s["count"], percentage=s["percentage"])
+            for s in insights_data["strongest_skills"]
+        ]
+        missing_skills = [
+            DataDistribution(label=s["label"], count=s["count"], percentage=s["percentage"])
+            for s in insights_data["missing_skills"]
+        ]
+
+        return CandidateInsightsResponse(
+            strongest_verified_skills=strongest_skills,
+            missing_skills=missing_skills,
+            career_readiness_score=insights_data["career_readiness_score"],
+            career_readiness_label=insights_data["career_readiness_label"],
+            recommended_skills_to_improve=insights_data["recommended_skills"],
+            suitable_job_roles=insights_data["suitable_jobs"],
+            interview_improvement_areas=insights_data["interview_improvement_areas"],
+            assessment_improvement_areas=insights_data["assessment_improvement_areas"],
+            resume_improvement_recommendations=insights_data["resume_recommendations"],
+            career_goals_progress=insights_data["goals_progress"],
         )

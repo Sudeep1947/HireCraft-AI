@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { LoadingSpinner } from "../../components/ui/LoadingSpinner";
 import { assessmentApi } from "../../api/assessment";
+import { parseUTCDate } from "../../utils/dateTime";
 import type {
   AnswerResultResponse,
   AttemptStartResponse,
@@ -158,10 +159,13 @@ export function TakeAssessment() {
     };
   }, [attemptId]);
 
-  // Countdown timer; auto-submit at zero.
+  // Countdown timer; auto-submit at zero. Uses parseUTCDate so offset-aware
+  // ISO strings (+00:00) and naive UTC strings both parse consistently on refresh.
   useEffect(() => {
     if (!state?.expires_at) return;
-    const target = new Date(state.expires_at + (state.expires_at.endsWith("Z") ? "" : "Z")).getTime();
+    const parsed = parseUTCDate(state.expires_at);
+    if (!parsed) return;
+    const target = parsed.getTime();
     const tick = () => {
       const left = Math.floor((target - Date.now()) / 1000);
       setSecondsLeft(left);

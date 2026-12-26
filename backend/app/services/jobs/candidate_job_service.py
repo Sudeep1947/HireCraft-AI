@@ -1,14 +1,21 @@
 import logging
 import uuid
+from datetime import datetime, timezone
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.datetime_utils import compute_job_deadline_status, is_past_date_ist
+from app.core.exceptions import NotFoundError
 from app.domain.enums import ApplicationStatus, NotificationType
 from app.domain.job_schemas import JobApplicationCreate, JobSearchParams
 from app.domain.models import Job, JobApplication, Notification, SavedJob, User
 from app.repositories.candidate.resume import ResumeRepository
 from app.repositories.jobs.job import JobApplicationRepository, JobRepository, SavedJobRepository
 from app.repositories.user import UserRepository
+from app.services.applications.application_lifecycle_service import ApplicationLifecycleService
+from app.services.applications.screening_scheduler import dispatch_automatic_screening
+from app.services.jobs.job_eligibility_service import JobEligibilityService
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +28,8 @@ class CandidateJobService:
         self.saved_job_repo = SavedJobRepository(session)
         self.resume_repo = ResumeRepository(session)
         self.user_repo = UserRepository(session)
+        self.lifecycle_service = ApplicationLifecycleService(session)
+        self.eligibility_service = JobEligibilityService(session)
 
     async def search_jobs(self, params: JobSearchParams) -> dict:
         items, total = await self.job_repo.search(
@@ -51,6 +60,14 @@ class CandidateJobService:
                 "salary_currency": job.salary_currency,
                 "status": job.status,
                 "application_deadline": job.application_deadline,
+                "deadline_status": compute_job_deadline_status(
+                    job.status, job.application_deadline, is_archived=job.is_archived
+                ),
+                "is_deadline_expired": (
+                    is_past_date_ist(job.application_deadline)
+                    if job.application_deadline is not None
+                    else True
+                ),
                 "application_count": count,
                 "created_at": job.created_at,
                 "updated_at": job.updated_at,
@@ -71,10 +88,15 @@ class CandidateJobService:
 
     async def apply(self, candidate_id: uuid.UUID, data: JobApplicationCreate) -> JobApplication:
         existing = await self.application_repo.get_by_job_and_candidate(data.job_id, candidate_id)
-        if existing:
+        if existing and existing.status != ApplicationStatus.WITHDRAWN.value:
             raise ValueError("You have already applied for this job")
+        eligibility = await self.eligibility_service.evaluate_eligibility(
+            data.job_id, candidate_id=candidate_id, for_update=True
+        )
+        if not eligibility.is_eligible:
+            raise ValueError(eligibility.message)
         job = await self.job_repo.get(data.job_id)
-        if not job or job.status != "published":
+        if not job:
             raise ValueError("Job is not available for applications")
         app = JobApplication(
             job_id=data.job_id,
@@ -87,6 +109,8 @@ class CandidateJobService:
         await self.session.flush()
 
         candidate = await self.user_repo.get(candidate_id)
+        await self.lifecycle_service.record_creation(app, actor=candidate)
+
         candidate_name = candidate.full_name if candidate else "A candidate"
         notification = Notification(
             user_id=job.recruiter_id,
@@ -97,13 +121,31 @@ class CandidateJobService:
         self.session.add(notification)
         await self.session.flush()
 
+        await dispatch_automatic_screening(self.session, app.id)
+
         return app
 
     async def get_my_applications(self, candidate_id: uuid.UUID) -> list[dict]:
+        """List the caller's own applications, each with its job summary.
+
+        Jobs are fetched in a single query rather than one per application, so a
+        candidate with many applications does not trigger a query per row. A job
+        that is no longer present still yields a row with empty job fields
+        instead of dropping the application from the candidate's list.
+        """
         apps = await self.application_repo.list_by_candidate(candidate_id)
+        if not apps:
+            return []
+        job_ids = {app.job_id for app in apps}
+        jobs = {
+            job.id: job
+            for job in (
+                await self.session.execute(select(Job).where(Job.id.in_(job_ids)))
+            ).scalars().all()
+        }
         result = []
         for app in apps:
-            job = await self.job_repo.get(app.job_id)
+            job = jobs.get(app.job_id)
             result.append({
                 "id": app.id,
                 "job_id": app.job_id,
@@ -111,6 +153,9 @@ class CandidateJobService:
                 "resume_id": app.resume_id,
                 "cover_letter": app.cover_letter,
                 "status": app.status,
+                "screening_status": app.screening_status,
+                "screening_error": app.screening_error,
+                "screening_completed_at": app.screening_completed_at,
                 "created_at": app.created_at,
                 "updated_at": app.updated_at,
                 "job_title": job.title if job else "",
@@ -120,14 +165,13 @@ class CandidateJobService:
             })
         return result
 
-    async def withdraw_application(self, application_id: uuid.UUID, candidate_id: uuid.UUID) -> bool:
+    async def withdraw_application(self, application_id: uuid.UUID, candidate: User) -> JobApplication:
         app = await self.application_repo.get(application_id)
-        if not app or app.candidate_id != candidate_id:
-            return False
-        if app.status in ("hired", "rejected"):
-            raise ValueError("Cannot withdraw a finalized application")
-        await self.application_repo.update_status(application_id, ApplicationStatus.WITHDRAWN.value)
-        return True
+        if not app or app.candidate_id != candidate.id:
+            raise NotFoundError("Application not found")
+        return await self.lifecycle_service.transition_application(
+            application_id, ApplicationStatus.WITHDRAWN.value, candidate,
+        )
 
     async def save_job(self, candidate_id: uuid.UUID, job_id: uuid.UUID) -> SavedJob:
         existing = await self.saved_job_repo.is_saved(candidate_id, job_id)
@@ -174,6 +218,19 @@ class CandidateJobService:
         status_counts = {}
         for app in apps:
             status_counts[app.status] = status_counts.get(app.status, 0) + 1
+        def _sort_key(app):
+            dt = app.created_at
+            if dt is None:
+                return datetime.min.replace(tzinfo=timezone.utc)
+            if isinstance(dt, str):
+                try:
+                    dt = datetime.fromisoformat(dt)
+                except Exception:
+                    return datetime.min.replace(tzinfo=timezone.utc)
+            if dt.tzinfo is None:
+                return dt.replace(tzinfo=timezone.utc)
+            return dt.astimezone(timezone.utc)
+
         return {
             "total_applications": len(apps),
             "saved_jobs": len(saved),
@@ -185,6 +242,6 @@ class CandidateJobService:
                     "status": app.status,
                     "created_at": app.created_at,
                 }
-                for app in sorted(apps, key=lambda x: x.created_at, reverse=True)[:5]
+                for app in sorted(apps, key=_sort_key, reverse=True)[:5]
             ],
         }

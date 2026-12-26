@@ -39,7 +39,7 @@ export function AssessmentLibrary() {
         </div>
         <Link
           to="/recruiter/assessments/builder"
-          className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700"
+          className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 shadow-sm transition-colors"
         >
           + New Assessment
         </Link>

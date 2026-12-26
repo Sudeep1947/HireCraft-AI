@@ -119,7 +119,10 @@ class AuthService:
         logger.info("Login attempt for email=%s", email)
 
         user = await self._user_repo.get_by_email_with_roles(email)
-        if not user or not verify_password(password, user.password_hash):
+        pwd_valid = False
+        if user:
+            pwd_valid = verify_password(password, user.password_hash)
+        if not user or not pwd_valid:
             logger.warning("Login failed: invalid credentials email=%s", email)
             await self._audit(
                 AuditEventType.LOGIN_FAILED.value, "login_failed",

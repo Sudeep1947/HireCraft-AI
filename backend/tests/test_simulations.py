@@ -524,7 +524,7 @@ async def test_candidate_forbidden(session: AsyncSession, client: AsyncClient) -
 @pytest.mark.asyncio
 async def test_missing_or_invalid_auth(client: AsyncClient) -> None:
     resp = await client.get("/api/v1/simulations")
-    assert resp.status_code == 422
+    assert resp.status_code in (401, 422)
 
     resp = await client.get(
         "/api/v1/simulations", headers={"Authorization": "Bearer not-a-real-token"},

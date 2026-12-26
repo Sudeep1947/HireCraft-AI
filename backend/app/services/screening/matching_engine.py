@@ -19,6 +19,7 @@ class _EmbeddingEngine:
 
     _model = None
     _load_attempted = False
+    _model_name: str | None = None
 
     @classmethod
     def _get_model(cls):
@@ -28,10 +29,15 @@ class _EmbeddingEngine:
             return cls._model
         cls._load_attempted = True
         try:
+            from app.core.config import get_settings
+            cfg = get_settings()
+            model_name = getattr(cfg, "embedding_model", None) or "BAAI/bge-small-en-v1.5"
+            cls._model_name = model_name
             from sentence_transformers import SentenceTransformer
-            cls._model = SentenceTransformer("all-MiniLM-L6-v2")
+            cls._model = SentenceTransformer(model_name)
             logger.info(
-                "Loaded sentence-transformers model: all-MiniLM-L6-v2"
+                "Loaded sentence-transformers model from application settings: %s",
+                model_name,
             )
             return cls._model
         except Exception as exc:
@@ -95,9 +101,24 @@ class MatchingEngine:
                 return True
         if SkillGraph.are_synonyms(candidate_skill, required_skill):
             return True
-        if SkillGraph.similarity_score(candidate_skill, required_skill) >= 0.65:
-            return True
+        # NOTE: SkillGraph similarity is deliberately *not* treated as an exact
+        # match here. Related-but-different skills (React vs Angular) are
+        # transferable evidence, not direct matches, and must be reported
+        # separately so the explanation can distinguish "has" from "can learn".
         return False
+
+    @classmethod
+    def is_exact_or_synonym_match(cls, candidate_skill: str, required_skill: str) -> bool:
+        """True only for direct/synonym matches, not transferable neighbours."""
+        cs = cls.normalize_skill(candidate_skill)
+        rs = cls.normalize_skill(required_skill)
+        if cs == rs or rs in cs or cs in rs:
+            return True
+        synonyms = cls.SKILL_SYNONYMS.get(rs, [])
+        for syn in synonyms:
+            if cs == syn or syn in cs:
+                return True
+        return SkillGraph.are_synonyms(candidate_skill, required_skill)
 
     @classmethod
     def calculate_skill_match(
@@ -298,15 +319,34 @@ class MatchingEngine:
         return [w for w in re.findall(r"\b[a-z0-9+#]+\b", text.lower()) if len(w) > 1]
 
     @classmethod
-    def calculate_semantic_similarity(cls, text_a: str, text_b: str) -> int:
+    def _redact_candidate_pii(cls, text: str) -> str:
+        """Strip candidate names, emails, phones, pronouns, and locations before matching."""
+        try:
+            from app.services.fairness.anonymizer import PIIRedactor
+            redacted, _ = PIIRedactor.redact_text(text)
+            return redacted
+        except Exception as exc:
+            logger.warning("PIIRedactor unavailable or failed: %s. Applying fallback regex sanitization.", exc)
+            # Deterministic regex sanitization fallback to avoid failing open
+            sanitized = re.sub(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+", "[REDACTED_EMAIL]", text)
+            sanitized = re.sub(r"\b(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b", "[REDACTED_PHONE]", sanitized)
+            return sanitized
+
+    @classmethod
+    def calculate_semantic_similarity(
+        cls, text_a: str, text_b: str, anonymize_candidate: bool = True,
+    ) -> int:
         """Calculate semantic similarity between two text blocks.
 
-        Uses sentence-transformers embeddings when available, blended with
-        Jaccard, n-gram, and SkillGraph features. Falls back to algorithmic
-        similarity when the embedding model is not loaded.
+        Uses privacy-preserving PII redaction on candidate text, and blends
+        sentence-transformers embeddings when available with Jaccard, n-gram,
+        and SkillGraph features.
         """
+        if anonymize_candidate and text_a:
+            text_a = cls._redact_candidate_pii(text_a)
+
         if not text_a.strip() or not text_b.strip():
-            return 30
+            return 0
         tokens_a = set(cls._tokenize(text_a))
         tokens_b = set(cls._tokenize(text_b))
         if not tokens_a or not tokens_b:
@@ -355,6 +395,16 @@ class MatchingEngine:
         token_list = sorted(tokens)
         return {(token_list[i], token_list[i + 1]) for i in range(len(token_list) - 1)}
 
+    @classmethod
+    def semantic_backend(cls) -> str:
+        """Describe the semantic similarity implementation actually in use."""
+        from app.core.config import get_settings
+        cfg = get_settings()
+        configured = getattr(cfg, "embedding_model", "BAAI/bge-small-en-v1.5")
+        if _EmbeddingEngine._model is not None:
+            return f"sentence-transformers embeddings ({_EmbeddingEngine._model_name or configured}) blended with lexical overlap and SkillGraph ontology"
+        return "lexical overlap (Jaccard + bigrams) blended with SkillGraph ontology (deterministic rule-based fallback; embedding model not loaded)"
+
     # ─── Composite Score ─────────────────────────────────────────────
 
     @staticmethod
@@ -370,7 +420,7 @@ class MatchingEngine:
         weights: dict[str, float] | None = None,
     ) -> int:
         if weights is None:
-            weights = {
+            normalized = {
                 "skills": 0.30,
                 "experience": 0.20,
                 "education": 0.15,
@@ -380,39 +430,158 @@ class MatchingEngine:
                 "employment_type": 0.05,
                 "semantic": 0.05,
             }
+        else:
+            normalized = {
+                key: max(float(weights.get(key, 0.0)), 0.0)
+                for key in (
+                    "skills", "experience", "education", "projects",
+                    "certifications", "location", "employment_type", "semantic",
+                )
+            }
+            total = sum(normalized.values())
+            if total <= 0:
+                return 0
+            normalized = {k: v / total for k, v in normalized.items()}
         score = (
-            skill * weights.get("skills", 0.30)
-            + experience * weights.get("experience", 0.20)
-            + education * weights.get("education", 0.15)
-            + project * weights.get("projects", 0.10)
-            + certification * weights.get("certifications", 0.10)
-            + location * weights.get("location", 0.05)
-            + employment_type * weights.get("employment_type", 0.05)
-            + semantic * weights.get("semantic", 0.05)
+            skill * normalized["skills"]
+            + experience * normalized["experience"]
+            + education * normalized["education"]
+            + project * normalized["projects"]
+            + certification * normalized["certifications"]
+            + location * normalized["location"]
+            + employment_type * normalized["employment_type"]
+            + semantic * normalized["semantic"]
         )
         return int(min(max(score, 0), 100))
+
+    @staticmethod
+    def score_contributions(
+        scores: dict[str, int],
+        weights: dict[str, float] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Per-dimension contribution (score × normalised weight) for XAI."""
+        if weights is None:
+            weights = {
+                "skills": 0.30, "experience": 0.20, "education": 0.15,
+                "projects": 0.10, "certifications": 0.10, "location": 0.05,
+                "employment_type": 0.05, "semantic": 0.05,
+            }
+        else:
+            weights = {k: max(float(v), 0.0) for k, v in weights.items()}
+            total = sum(weights.values())
+            weights = (
+                {k: v / total for k, v in weights.items()}
+                if total > 0 else {}
+            )
+        labels = {
+            "skills": "Skills",
+            "experience": "Experience",
+            "education": "Education",
+            "projects": "Projects",
+            "certifications": "Certifications",
+            "location": "Location",
+            "employment_type": "Employment type",
+            "semantic": "Semantic resume similarity",
+        }
+        contributions = []
+        for key, label in labels.items():
+            weight = float(weights.get(key, 0.0))
+            score = int(scores.get(key, 0) or 0)
+            contributions.append({
+                "dimension": key,
+                "label": label,
+                "score": score,
+                "weight": round(weight, 4),
+                "contribution": round(score * weight, 2),
+            })
+        contributions.sort(key=lambda item: item["contribution"], reverse=True)
+        return contributions
 
     # ─── Strengths / Weaknesses / Recommendation ─────────────────────
 
     @staticmethod
-    def identify_strengths(scores: dict[str, int], matched_skills: list[str]) -> list[str]:
+    def identify_strengths(
+        scores: dict[str, int],
+        matched_skills: list[str],
+        *,
+        candidate_years: float | None = None,
+        required_years: float | None = None,
+        degrees: list[str] | None = None,
+        required_education: str | None = None,
+        certifications: list[str] | None = None,
+        projects: list[Any] | None = None,
+        matched_required: list[str] | None = None,
+        matched_preferred: list[str] | None = None,
+        transferable: list[Any] | None = None,
+    ) -> list[str]:
         strengths: list[str] = []
-        if scores.get("skill", 0) >= 80:
+
+        # 1. Technical Skills (Candidate-Specific)
+        core_matched = [s for s in (matched_required or matched_skills or []) if str(s).strip()]
+        if core_matched:
+            top_tech = ", ".join(core_matched[:4])
+            if scores.get("skill", 0) >= 80:
+                strengths.append(f"Strong proficiency in core required technologies: {top_tech}")
+            else:
+                strengths.append(f"Demonstrated competency in key role skills: {top_tech}")
+        elif scores.get("skill", 0) >= 80:
             strengths.append("Strong skill alignment with the job requirements")
-        if scores.get("experience", 0) >= 80:
+
+        if matched_preferred:
+            pref_tech = ", ".join([str(s) for s in matched_preferred[:3] if str(s).strip()])
+            if pref_tech:
+                strengths.append(f"Brings valuable secondary competencies: {pref_tech}")
+
+        if transferable:
+            strengths.append(f"Transferable capabilities bridging adjacent technical stacks ({len(transferable)} skill{'s' if len(transferable) > 1 else ''})")
+
+        # 2. Experience Level (Candidate-Specific)
+        if candidate_years is not None and required_years is not None and required_years > 0:
+            if candidate_years >= required_years:
+                strengths.append(f"{candidate_years:g} years of professional experience, fully meeting or exceeding role baseline ({required_years:g}+ years)")
+            elif candidate_years >= required_years * 0.8:
+                strengths.append(f"{candidate_years:g} years of relevant domain experience, closely matching the {required_years:g}+ years requirement")
+            elif scores.get("experience", 0) >= 80:
+                strengths.append(f"{candidate_years:g} years of relevant industry experience matching seniority expectations")
+        elif candidate_years is not None and candidate_years > 0:
+            strengths.append(f"{candidate_years:g} years of professional engineering experience")
+        elif scores.get("experience", 0) >= 80:
             strengths.append("Experience level meets or exceeds requirements")
-        if scores.get("education", 0) >= 80:
+
+        # 3. Education (Candidate-Specific)
+        clean_degrees = [str(d) for d in (degrees or []) if str(d).strip() and str(d).lower() != "none"]
+        if clean_degrees:
+            deg_summary = ", ".join(clean_degrees[:2])
+            strengths.append(f"Academic credentials ({deg_summary}) satisfy educational prerequisites")
+        elif scores.get("education", 0) >= 80:
             strengths.append("Education background is well-aligned")
-        if scores.get("project", 0) >= 70:
+
+        # 4. Project Portfolio (Candidate-Specific)
+        clean_projects = [p for p in (projects or []) if p]
+        if clean_projects:
+            strengths.append(f"Practical delivery across {len(clean_projects)} technical portfolio project{'s' if len(clean_projects) > 1 else ''}")
+        elif scores.get("project", 0) >= 70:
             strengths.append("Relevant project experience demonstrates practical skills")
-        if scores.get("certification", 0) >= 70:
+
+        # 5. Certifications (Candidate-Specific)
+        clean_certs = [str(c) for c in (certifications or []) if str(c).strip() and str(c).lower() != "none"]
+        if clean_certs:
+            cert_summary = ", ".join(clean_certs[:2])
+            strengths.append(f"Verified industry credential{'s' if len(clean_certs) > 1 else ''}: {cert_summary}")
+        elif scores.get("certification", 0) >= 70:
             strengths.append("Relevant certifications add credibility")
-        if len(matched_skills) >= 5:
-            strengths.append(f"Matches {len(matched_skills)} required/preferred skills")
-        if scores.get("semantic", 0) >= 60:
-            strengths.append("Resume content aligns well with job description")
+
+        # 6. Semantic alignment
+        if scores.get("semantic", 0) >= 70:
+            strengths.append("Resume content aligns closely with target job description")
+
+        # Fallback if empty
         if not strengths:
-            strengths.append("Some areas of the profile are relevant to this role")
+            if core_matched:
+                strengths.append(f"Demonstrated competency in: {', '.join(core_matched[:3])}")
+            else:
+                strengths.append("Some areas of the profile are relevant to this role")
+
         return strengths
 
     @staticmethod
@@ -420,22 +589,69 @@ class MatchingEngine:
         scores: dict[str, int],
         missing_required: list[str],
         missing_preferred: list[str],
+        *,
+        candidate_years: float | None = None,
+        required_years: float | None = None,
+        degrees: list[str] | None = None,
+        required_education: str | None = None,
+        certifications: list[str] | None = None,
+        required_certifications: list[str] | None = None,
+        transferable: list[Any] | None = None,
     ) -> list[str]:
         weaknesses: list[str] = []
-        if missing_required:
-            weaknesses.append(f"Missing required skills: {', '.join(missing_required[:5])}")
-        if missing_preferred:
-            weaknesses.append(f"Missing preferred skills: {', '.join(missing_preferred[:3])}")
-        if scores.get("experience", 0) < 50:
+
+        # 1. Missing Required Skills
+        clean_missing_req = [str(s) for s in (missing_required or []) if str(s).strip()]
+        if clean_missing_req:
+            weaknesses.append(f"Missing required skills: {', '.join(clean_missing_req[:4])}")
+
+        # 2. Transferable skills needing direct production mastery
+        if transferable:
+            trans_reqs = [
+                str(t.get("required_skill") if isinstance(t, dict) else t).strip()
+                for t in transferable
+                if str(t.get("required_skill") if isinstance(t, dict) else t).strip()
+            ]
+            if trans_reqs:
+                weaknesses.append(f"Needs direct hands-on experience in: {', '.join(trans_reqs[:3])}")
+
+        # 3. Experience Gap
+        if candidate_years is not None and required_years is not None and required_years > 0:
+            if candidate_years < required_years:
+                gap = round(required_years - candidate_years, 1)
+                weaknesses.append(f"Experience deficit: {candidate_years:g} years on record vs {required_years:g}+ years required for this role ({gap:g} yr gap)")
+        elif scores.get("experience", 0) < 50:
             weaknesses.append("Experience level is below job requirements")
-        if scores.get("education", 0) < 50:
+
+        # 4. Missing Preferred Skills
+        clean_missing_pref = [str(s) for s in (missing_preferred or []) if str(s).strip()]
+        if clean_missing_pref:
+            weaknesses.append(f"Missing preferred skills: {', '.join(clean_missing_pref[:3])}")
+
+        # 4. Education Gap
+        if required_education and not degrees and scores.get("education", 0) < 60:
+            weaknesses.append(f"Formal education credentials not verified for {required_education} requirement")
+        elif scores.get("education", 0) < 50:
             weaknesses.append("Education level does not meet job requirements")
-        if scores.get("skill", 0) < 50:
+
+        # 5. Certifications Gap
+        if required_certifications:
+            clean_certs_lower = [str(c).lower() for c in (certifications or [])]
+            missing_certs = [c for c in required_certifications if str(c).lower() not in clean_certs_lower]
+            if missing_certs:
+                weaknesses.append(f"Lacks recommended role certifications: {', '.join(missing_certs[:2])}")
+        elif (not certifications or len(certifications) == 0) and scores.get("certification", 0) < 40:
+            weaknesses.append("No verified industry certifications on file for this technical domain")
+
+        # 6. Overall skill / project depth
+        if scores.get("skill", 0) < 50 and not clean_missing_req:
             weaknesses.append("Significant skill gaps detected")
         if scores.get("project", 0) < 30:
             weaknesses.append("Limited relevant project experience")
+
         if not weaknesses:
             weaknesses.append("Minor gaps in certain areas")
+
         return weaknesses
 
     @staticmethod
@@ -460,6 +676,148 @@ class MatchingEngine:
 
     # ─── Enhanced Skill Matching with SkillGraph ──────────────────────
 
+    @staticmethod
+    def _embedding_similarity(
+        candidate_skill: str,
+        required_skill: str,
+        emb_cache: dict[str, Any],
+    ) -> float:
+        cs_emb = emb_cache.get(candidate_skill.lower())
+        req_emb = emb_cache.get(required_skill.lower())
+        graph_similarity = SkillGraph.similarity_score(candidate_skill, required_skill)
+        if cs_emb is not None and req_emb is not None:
+            embedding_similarity = float(
+                _EmbeddingEngine.cosine_similarity(cs_emb, req_emb)
+            )
+            return max(embedding_similarity, graph_similarity)
+        return graph_similarity
+
+    @classmethod
+    def calculate_skill_match_detailed(
+        cls,
+        candidate_skills: list[str],
+        required_skills: list[str],
+        preferred_skills: list[str] | None = None,
+        *,
+        transferable_threshold: float = 0.55,
+    ) -> dict[str, Any]:
+        """Match skills and keep direct vs transferable evidence separate.
+
+        Direct matches (exact names and known synonyms such as JS=JavaScript)
+        satisfy a requirement. Transferable matches (React vs Angular, AWS vs
+        GCP) earn partial credit but are never counted as the candidate having
+        the requirement, so the explanation stays truthful.
+        """
+        required_skills = [str(s) for s in (required_skills or []) if str(s).strip()]
+        preferred_skills = [str(s) for s in (preferred_skills or []) if str(s).strip()]
+        candidate_skills = [str(s) for s in (candidate_skills or []) if str(s).strip()]
+
+        if not required_skills and not preferred_skills:
+            return {
+                "score": 100,
+                "matched_required": [],
+                "missing_required": [],
+                "matched_preferred": [],
+                "missing_preferred": [],
+                "transferable": [],
+                "similarity_map": {},
+                "matched_all": list(candidate_skills),
+                "required_score": 100.0,
+                "preferred_score": 100.0,
+            }
+
+        all_skills = list(dict.fromkeys(candidate_skills + required_skills + preferred_skills))
+        emb_cache: dict[str, Any] = {}
+        if all_skills:
+            embeddings = _EmbeddingEngine.embed(all_skills)
+            if embeddings is not None:
+                for i, skill in enumerate(all_skills):
+                    emb_cache[skill.lower()] = embeddings[i]
+
+        matched_required: list[str] = []
+        missing_required: list[str] = []
+        transferable: list[dict[str, Any]] = []
+        similarity_map: dict[str, float] = {}
+
+        for req in required_skills:
+            best_candidate = ""
+            best_sim = 0.0
+            exact = False
+            for cs in candidate_skills:
+                if cls.is_exact_or_synonym_match(cs, req):
+                    exact = True
+                    best_candidate = cs
+                    best_sim = max(
+                        SkillGraph.similarity_score(cs, req),
+                        1.0 if cls.normalize_skill(cs) == cls.normalize_skill(req) else 0.95,
+                    )
+                    break
+                sim = cls._embedding_similarity(cs, req, emb_cache)
+                if sim > best_sim:
+                    best_sim = sim
+                    best_candidate = cs
+
+            if exact:
+                matched_required.append(req)
+                similarity_map[req] = round(float(best_sim), 4)
+            elif best_sim >= transferable_threshold and best_candidate:
+                transferable.append({
+                    "candidate_skill": best_candidate,
+                    "required_skill": req,
+                    "similarity": round(float(best_sim), 4),
+                    "explanation": (
+                        f"{best_candidate} is related to the required skill {req} "
+                        f"(similarity {best_sim:.0%}); it provides partial, "
+                        "transferable coverage rather than direct experience."
+                    ),
+                })
+                similarity_map[req] = round(float(best_sim), 4)
+            else:
+                missing_required.append(req)
+
+        matched_preferred: list[str] = []
+        missing_preferred: list[str] = []
+        for pref in preferred_skills:
+            found = False
+            for cs in candidate_skills:
+                if cls.is_exact_or_synonym_match(cs, pref):
+                    found = True
+                    similarity_map[pref] = round(
+                        max(SkillGraph.similarity_score(cs, pref), 0.95), 4,
+                    )
+                    break
+            if found:
+                matched_preferred.append(pref)
+            else:
+                missing_preferred.append(pref)
+
+        req_weight = 0.75
+        pref_weight = 0.15
+        transfer_weight = 0.10
+        req_count = max(len(required_skills), 1)
+        pref_count = max(len(preferred_skills), 1)
+
+        req_score = (len(matched_required) / req_count) * 100 * req_weight
+        transfer_bonus = (len(transferable) / req_count) * 100 * transfer_weight
+        pref_score = 0.0
+        if preferred_skills:
+            pref_score = (len(matched_preferred) / pref_count) * 100 * pref_weight
+
+        matched_all = [*matched_required, *matched_preferred]
+        score = int(min(req_score + pref_score + transfer_bonus, 100))
+        return {
+            "score": score,
+            "matched_required": matched_required,
+            "missing_required": missing_required,
+            "matched_preferred": matched_preferred,
+            "missing_preferred": missing_preferred,
+            "transferable": transferable,
+            "similarity_map": similarity_map,
+            "matched_all": matched_all,
+            "required_score": round(len(matched_required) / req_count * 100, 2),
+            "preferred_score": round(len(matched_preferred) / max(len(preferred_skills), 1) * 100, 2) if preferred_skills else 100.0,
+        }
+
     @classmethod
     def calculate_skill_match_enhanced(
         cls,
@@ -467,102 +825,23 @@ class MatchingEngine:
         required_skills: list[str],
         preferred_skills: list[str] | None = None,
     ) -> tuple[int, list[str], list[str], list[str], list[str], dict[str, float]]:
-        """Enhanced skill matching with embedding-based transferable detection.
+        """Backward-compatible wrapper around :meth:`calculate_skill_match_detailed`.
 
-        Returns (score, matched, missing_required, missing_preferred, transferable, similarity_map).
-        Uses sentence-transformers embeddings when available for more accurate
-        semantic skill similarity; falls back to SkillGraph fuzzy matching.
+        Returns (score, matched, missing_required, missing_preferred,
+        transferable_required_names, similarity_map).
         """
-        if not required_skills and not preferred_skills:
-            return 100, candidate_skills, [], [], [], {}
-
-        matched: list[str] = []
-        missing_required: list[str] = []
-        transferable: list[str] = []
-        similarity_map: dict[str, float] = {}
-
-        # --- Embedding-based similarity (if model available) ---
-        emb_cache: dict[str, Any] = {}
-        all_skills = list(set(candidate_skills + required_skills + (preferred_skills or [])))
-        if all_skills:
-            embeddings = _EmbeddingEngine.embed(all_skills)
-            if embeddings is not None:
-                for i, s in enumerate(all_skills):
-                    emb_cache[s.lower()] = embeddings[i]
-
-        for req in required_skills:
-            found = False
-            best_sim = 0.0
-            best_match = ""
-            for cs in candidate_skills:
-                if cls.skill_matches(cs, req):
-                    found = True
-                    sim = SkillGraph.similarity_score(cs, req)
-                    if sim > best_sim:
-                        best_sim = sim
-                        best_match = cs
-                    break
-                else:
-                    # Try embedding similarity
-                    cs_emb = emb_cache.get(cs.lower())
-                    req_emb = emb_cache.get(req.lower())
-                    if cs_emb is not None and req_emb is not None:
-                        sim = _EmbeddingEngine.cosine_similarity(cs_emb, req_emb)
-                    else:
-                        sim = SkillGraph.similarity_score(cs, req)
-                    if sim > best_sim:
-                        best_sim = sim
-                        best_match = cs
-            if found:
-                matched.append(req)
-                similarity_map[req] = best_sim if best_match else 1.0
-            elif best_sim >= 0.55:
-                transferable.append(req)
-                similarity_map[req] = best_sim
-            else:
-                missing_required.append(req)
-
-        missing_preferred: list[str] = []
-        if preferred_skills:
-            for pref in preferred_skills:
-                found = False
-                for cs in candidate_skills:
-                    if cls.skill_matches(cs, pref):
-                        found = True
-                        cs_emb = emb_cache.get(cs.lower())
-                        pref_emb = emb_cache.get(pref.lower())
-                        if cs_emb is not None and pref_emb is not None:
-                            similarity_map[pref] = _EmbeddingEngine.cosine_similarity(cs_emb, pref_emb)
-                        else:
-                            similarity_map[pref] = SkillGraph.similarity_score(cs, pref)
-                        break
-                    else:
-                        cs_emb = emb_cache.get(cs.lower())
-                        pref_emb = emb_cache.get(pref.lower())
-                        if cs_emb is not None and pref_emb is not None:
-                            sim = _EmbeddingEngine.cosine_similarity(cs_emb, pref_emb)
-                        else:
-                            sim = SkillGraph.similarity_score(cs, pref)
-                        if sim >= 0.55:
-                            similarity_map[pref] = sim
-                if found:
-                    matched.append(pref)
-                else:
-                    missing_preferred.append(pref)
-
-        req_weight = 0.75
-        pref_weight = 0.15
-        transfer_weight = 0.10
-        req_count = max(len(required_skills), 1)
-        pref_count = max(len(preferred_skills or []), 1)
-        req_score = (len(matched[:len(required_skills)]) / req_count) * 100 * req_weight
-        transfer_bonus = (len(transferable) / req_count) * 100 * transfer_weight
-        pref_score = 0.0
-        if preferred_skills:
-            pref_matched = len(matched) - len(matched[:len(required_skills)])
-            pref_score = (pref_matched / pref_count) * 100 * pref_weight
-        score = int(min(req_score + pref_score + transfer_bonus, 100))
-        return score, matched, missing_required, missing_preferred, transferable, similarity_map
+        detail = cls.calculate_skill_match_detailed(
+            candidate_skills, required_skills, preferred_skills,
+        )
+        transferable_names = [t["required_skill"] for t in detail["transferable"]]
+        return (
+            detail["score"],
+            detail["matched_all"],
+            detail["missing_required"],
+            detail["missing_preferred"],
+            transferable_names,
+            detail["similarity_map"],
+        )
 
     # ─── Hiring Confidence Score ──────────────────────────────────────
 

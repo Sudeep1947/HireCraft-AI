@@ -1,4 +1,4 @@
-"""Recruiter Analytics Service — Module 2."""
+"""Recruiter Analytics & Insights Service — Real database calculations."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from app.domain.analytics_schemas import (
     ChartDataPoint,
     DataDistribution,
     RecruiterAnalyticsResponse,
+    RecruiterInsightsResponse,
     StatusBreakdown,
 )
 from app.repositories.analytics.analytics import AnalyticsRepository
@@ -21,56 +22,123 @@ class RecruiterAnalyticsService:
     def __init__(self, session: AsyncSession) -> None:
         self.repo = AnalyticsRepository(session)
 
-    async def get_recruiter_analytics(self, recruiter_id: uuid.UUID | None = None) -> RecruiterAnalyticsResponse:
-        total_jobs = await self.repo.count_jobs()
-        active_jobs = await self.repo.count_jobs("published")
-        total_applicants = await self.repo.count_applications()
-        avg_screen_score = await self.repo.avg_screening_score()
+    async def get_recruiter_analytics(
+        self,
+        recruiter_id: uuid.UUID | None = None,
+        org_id: uuid.UUID | None = None,
+    ) -> RecruiterAnalyticsResponse:
+        data = await self.repo.get_recruiter_analytics_data(org_id=org_id, recruiter_id=recruiter_id)
 
-        job_status_data = await self.repo.jobs_by_status()
-        total = max(sum(s["count"] for s in job_status_data), 1)
         jobs_by_status = [
-            StatusBreakdown(status=s["status"], count=s["count"], percentage=round(s["count"] / total * 100, 1))
-            for s in job_status_data
+            StatusBreakdown(status=s["status"].replace("_", " ").title(), count=s["count"], percentage=s["percentage"])
+            for s in data["jobs_by_status"]
         ]
-
-        app_trend = await self.repo.applications_trend(30)
-        labels = [d["label"] for d in app_trend] or ["No data"]
-        values = [d["value"] for d in app_trend] or [0.0]
-
-        hire_rate = min(1.0, avg_screen_score / 100) if avg_screen_score else 0.0
-        time_to_fill = 14.0 if active_jobs > 0 else 0.0
 
         top_jobs = [
-            ChartDataPoint(label=f"Job {i+1}", value=max(10, 100 - i * 15))
-            for i in range(min(5, max(active_jobs, 1)))
+            ChartDataPoint(label=j["label"], value=j["value"])
+            for j in data["top_jobs"]
         ]
 
-        source_data = [
-            DataDistribution(label="Direct", count=45, percentage=45.0),
-            DataDistribution(label="LinkedIn", count=30, percentage=30.0),
-            DataDistribution(label="Referral", count=25, percentage=25.0),
+        source_effectiveness = [
+            DataDistribution(label=s["label"], count=s["count"], percentage=s["percentage"])
+            for s in data["source_effectiveness"]
         ]
 
-        pipeline = [
-            ChartDataPoint(label="Applied", value=float(total_applicants)),
-            ChartDataPoint(label="Screened", value=float(total_applicants) * 0.7),
-            ChartDataPoint(label="Interviewed", value=float(total_applicants) * 0.3),
+        pipeline_velocity = [
+            ChartDataPoint(label=p["label"], value=p["value"], color=p.get("color"))
+            for p in data["pipeline_velocity"]
         ]
+
+        hiring_funnel = [
+            StatusBreakdown(status=f["status"], count=f["count"], percentage=f["percentage"])
+            for f in data["hiring_funnel"]
+        ]
+
+        applicants_trend = ChartData(
+            labels=data["applicants_trend_labels"],
+            datasets=[
+                ChartDataset(
+                    label="Applications",
+                    data=data["applicants_trend_values"],
+                    color="#10B981",
+                )
+            ],
+        )
+
+        interview_to_hire_trend = ChartData(
+            labels=["Screened", "Shortlisted", "Interviewed", "Advanced to HR", "Hired"],
+            datasets=[
+                ChartDataset(
+                    label="Conversion Count",
+                    data=[
+                        float(data["candidates_screened"]),
+                        float(data["candidates_shortlisted"]),
+                        float(data["interviews_completed"]),
+                        float(data["candidates_advanced_to_hr"]),
+                        float(data["candidates_hired"]),
+                    ],
+                    color="#2563EB",
+                )
+            ],
+        )
 
         return RecruiterAnalyticsResponse(
-            total_jobs=total_jobs,
-            active_jobs=active_jobs,
-            total_applicants=total_applicants,
-            avg_time_to_fill=time_to_fill,
-            avg_time_to_screen=3.0,
-            hire_rate=round(hire_rate, 2),
+            total_jobs=data["total_jobs"],
+            active_jobs=data["active_jobs"],
+            total_applicants=data["total_applicants"],
+            avg_time_to_fill=data["avg_time_to_fill"],
+            avg_time_to_screen=data["avg_time_to_screen"],
+            hire_rate=data["hire_rate"],
             jobs_by_status=jobs_by_status,
-            applicants_trend=ChartData(
-                labels=labels,
-                datasets=[ChartDataset(label="Applications", data=values, color="#10B981")],
-            ),
+            applicants_trend=applicants_trend,
             top_jobs=top_jobs,
-            source_effectiveness=source_data,
-            pipeline_velocity=pipeline,
+            source_effectiveness=source_effectiveness,
+            pipeline_velocity=pipeline_velocity,
+            candidates_screened=data["candidates_screened"],
+            candidates_shortlisted=data["candidates_shortlisted"],
+            interviews_scheduled=data["interviews_scheduled"],
+            interviews_completed=data["interviews_completed"],
+            candidates_advanced_to_hr=data["candidates_advanced_to_hr"],
+            offers_generated=data["offers_generated"],
+            offers_accepted=data["offers_accepted"],
+            candidates_hired=data["candidates_hired"],
+            candidates_rejected=data["candidates_rejected"],
+            hiring_conversion_rate=data["hiring_conversion_rate"],
+            applications_by_job=top_jobs,
+            hiring_funnel=hiring_funnel,
+            interview_to_hire_trend=interview_to_hire_trend,
+        )
+
+    async def get_recruiter_insights(
+        self,
+        recruiter_id: uuid.UUID | None = None,
+        org_id: uuid.UUID | None = None,
+    ) -> RecruiterInsightsResponse:
+        data = await self.repo.get_recruiter_insights_data(org_id=org_id, recruiter_id=recruiter_id)
+
+        skill_availability = [
+            DataDistribution(label=s["label"], count=s["count"], percentage=s["percentage"])
+            for s in data["candidate_skill_availability"]
+        ]
+
+        most_missing = [
+            DataDistribution(label=s["label"], count=s["count"], percentage=s["percentage"])
+            for s in data["most_frequently_missing_skills"]
+        ]
+
+        avg_time_per_stage = [
+            ChartDataPoint(label=p["label"], value=p["value"], color=p.get("color"))
+            for p in data["avg_time_spent_per_stage"]
+        ]
+
+        return RecruiterInsightsResponse(
+            jobs_attracting_most_qualified=data["jobs_attracting_most_qualified"],
+            jobs_with_low_applications=data["jobs_with_low_applications"],
+            recruitment_bottlenecks=data["recruitment_bottlenecks"],
+            interview_conversion_trends=data["interview_conversion_trends"],
+            candidate_skill_availability=skill_availability,
+            most_frequently_missing_skills=most_missing,
+            avg_time_spent_per_stage=avg_time_per_stage,
+            recruitment_source_performance=data["recruitment_source_performance"],
+            strategic_recommendations=data["strategic_recommendations"],
         )

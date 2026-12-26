@@ -30,6 +30,7 @@ import type {
   SyncActionResult,
   UpdateEmailRequest,
   Skill,
+  UpdateParsedResumeDataRequest,
 } from "../types/candidate";
 
 export const candidateApi = {
@@ -187,6 +188,10 @@ export const candidateApi = {
   getParsedResumeData: (id: string) =>
     apiClient.get(`/candidates/resume/${id}/parsed`).then((r) => r.data),
 
+  /** Update (partially correct) the extracted parsed data for a resume. */
+  updateParsedResumeData: (id: string, data: UpdateParsedResumeDataRequest) =>
+    apiClient.put(`/candidates/resume/${id}/parsed`, data).then((r) => r.data),
+
   getResumeAnalysis: (id: string) =>
     apiClient.get<ResumeAnalysis>(`/candidates/resume/${id}/analysis`).then((r) => r.data),
 
@@ -221,19 +226,21 @@ export const candidateApi = {
     apiClient.get<SyncDiffResponse>(`/candidates/resume/${resumeId}/sync-diff`).then((r) => r.data),
 
   acceptSync: (resumeId: string, section: string, itemIndex?: number, field?: string) =>
-    apiClient.post<SyncActionResult>("/candidates/resume/sync-accept", { resume_id: resumeId, section, item_index: itemIndex, field }).then((r) => r.data),
+    apiClient.post<SyncActionResult>("/candidates/resume/sync-accept", { resume_id: resumeId, section, action: "accept", item_index: itemIndex, field }).then((r) => r.data),
 
   rejectSync: (resumeId: string, section: string, itemIndex?: number, field?: string) =>
-    apiClient.post<SyncActionResult>("/candidates/resume/sync-reject", { resume_id: resumeId, section, item_index: itemIndex, field }).then((r) => r.data),
+    apiClient.post<SyncActionResult>("/candidates/resume/sync-reject", { resume_id: resumeId, section, action: "reject", item_index: itemIndex, field }).then((r) => r.data),
 
   mergeSync: (resumeId: string, section: string, itemIndex?: number, field?: string) =>
-    apiClient.post<SyncActionResult>("/candidates/resume/sync-merge", { resume_id: resumeId, section, item_index: itemIndex, field }).then((r) => r.data),
+    apiClient.post<SyncActionResult>("/candidates/resume/sync-merge", { resume_id: resumeId, section, action: "merge", item_index: itemIndex, field }).then((r) => r.data),
 
   retryResume: (id: string) =>
     apiClient.post<ResumeDetail>(`/candidates/resume/${id}/retry`).then((r) => r.data),
 
-  downloadResume: (id: string) =>
-    apiClient.get(`/candidates/resume/${id}/download`, { responseType: "blob" }).then((r) => r.data),
+  downloadResume: (id: string, inline?: boolean) =>
+    apiClient
+      .get(`/candidates/resume/${id}/download${inline ? "?inline=true" : ""}`, { responseType: "blob" })
+      .then((r) => r.data),
 
   // Resume Versions
   getResumeVersions: () =>

@@ -152,6 +152,7 @@ class TargetJobComparison(BaseModel):
     job_title: str
     missing_skills_count: int
     estimated_weeks: float
+    estimated_hours: float = 0.0
     estimated_cost: float
     currency: str = "INR"
     free_only_weeks: float
